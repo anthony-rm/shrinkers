@@ -323,13 +323,9 @@ private extension VideoTranscoder {
         kAudioFormatMPEG4AAC_Spatial,
     ]
 
-    static let aacSampleRates: [Double] = [
-        8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000, 64000, 88200, 96000,
-    ]
-
     /// Already-AAC audio is remuxed untouched unless the user set an explicit
     /// audio bitrate override. Other audio is decoded and re-encoded to AAC
-    /// at the source sample rate and mono/stereo layout when supported.
+    /// at a rate the AAC encoder supports, preserving mono/stereo.
     static func addAudioPipe(
         track: AVAssetTrack,
         format: CMFormatDescription?,
@@ -374,10 +370,18 @@ private extension VideoTranscoder {
     static func audioProfile(format: CMFormatDescription?) -> AudioProfile {
         let asbd = format.flatMap { CMAudioFormatDescriptionGetStreamBasicDescription($0)?.pointee }
         let sourceRate = asbd?.mSampleRate ?? 0
-        let sampleRate = aacSampleRates.first { abs($0 - sourceRate) < 1 } ?? 48_000
         let sourceChannels = Int(asbd?.mChannelsPerFrame ?? 0)
         let channels = sourceChannels == 1 ? 1 : 2
-        return AudioProfile(sampleRate: sampleRate, channels: channels)
+        return AudioProfile(sampleRate: encodableSampleRate(sourceRate: sourceRate), channels: channels)
+    }
+
+    /// Apple's AAC encoder rejects low sample rates and channel counts at
+    /// append time rather than via `canApply`, and its bitrate ceiling shrinks
+    /// with the rate. Resample anything outside 44.1/48 kHz to one of them.
+    static func encodableSampleRate(sourceRate: Double) -> Double {
+        if abs(sourceRate - 44_100) < 1 { return 44_100 }
+        if abs(sourceRate - 48_000) < 1 { return 48_000 }
+        return sourceRate > 48_000 ? 48_000 : 44_100
     }
 
     static func addTranscodedAudioPipe(

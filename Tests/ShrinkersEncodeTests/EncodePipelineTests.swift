@@ -230,6 +230,26 @@ import Testing
         #expect(!garbageReport.passed)
     }
 
+    @Test func jpegTrailersAreCompleteButTruncationIsNot() throws {
+        let root = MediaFixture.tempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let full = root.appendingPathComponent("full.jpg")
+        try MediaFixture.makePhoto(at: full, width: 800, height: 600, quality: 0.9)
+        let fullData = try Data(contentsOf: full)
+        #expect(MediaProbe.isStructurallyComplete(fullData, typeIdentifier: "public.jpeg"))
+
+        var trailer = fullData
+        trailer.append(Data(["M", "M", "*", "MCC_DataSEFT"].joined().utf8))
+        #expect(MediaProbe.isStructurallyComplete(trailer, typeIdentifier: "public.jpeg"))
+
+        var seftWithoutEOI = fullData.dropLast(2)
+        seftWithoutEOI.append(Data("SEFT".utf8))
+        #expect(MediaProbe.isStructurallyComplete(seftWithoutEOI, typeIdentifier: "public.jpeg"))
+
+        #expect(!MediaProbe.isStructurallyComplete(fullData.prefix(fullData.count / 2), typeIdentifier: "public.jpeg"))
+        #expect(!MediaProbe.isStructurallyComplete(Data("not an image".utf8), typeIdentifier: "public.jpeg"))
+    }
+
     @Test func missingPhotoCopyReportsMissing() async throws {
         let root = MediaFixture.tempDirectory()
         defer { try? FileManager.default.removeItem(at: root) }

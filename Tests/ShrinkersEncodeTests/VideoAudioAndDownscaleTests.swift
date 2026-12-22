@@ -94,6 +94,25 @@ import Testing
         #expect(MediaFixture.fileSize(output) < MediaFixture.fileSize(source))
     }
 
+    @Test func lowRatePCMAudioEncodesAsAAC() async throws {
+        let root = MediaFixture.tempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        for (index, (rate, channels)) in [(8_000.0, 2), (22_050.0, 1)].enumerated() {
+            let source = root.appendingPathComponent("old-audio-\\(index).mov")
+            let output = root.appendingPathComponent("old-audio-copy-\\(index).mov")
+            try await MediaFixture.makeVideo(
+                at: source, width: 320, height: 180, fps: 30, duration: 1.5,
+                bitrate: 5_000_000, withAudio: true,
+                audioSampleRate: rate, audioChannels: channels, audioCodec: .pcm
+            )
+            try await transcode(source, to: output, preset: .balanced)
+            let copyAudio = try #require(try await MediaFixture.audioFacts(at: output))
+            #expect(copyAudio.format == kAudioFormatMPEG4AAC)
+            #expect(copyAudio.channels == channels)
+            #expect(MediaFixture.fileSize(output) < MediaFixture.fileSize(source))
+        }
+    }
+
     @Test func downscales4KTo1080pOnlyForSmallestWithOptIn() async throws {
         let root = MediaFixture.tempDirectory()
         defer { try? FileManager.default.removeItem(at: root) }

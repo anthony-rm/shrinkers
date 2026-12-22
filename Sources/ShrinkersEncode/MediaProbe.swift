@@ -146,18 +146,10 @@ public enum MediaProbe {
     public static func isStructurallyComplete(_ data: Data, typeIdentifier: String?) -> Bool {
         let type = (typeIdentifier ?? "").lowercased()
         if type == "public.jpeg" || type == "public.jpg" {
-            var end = data.count
-            while end > 0 {
-                let byte = data[data.index(data.startIndex, offsetBy: end - 1)]
-                if byte == 0 || byte == 0x0A || byte == 0x0D || byte == 0x20 || byte == 0x09 {
-                    end -= 1
-                } else {
-                    break
-                }
-            }
-            guard end >= 2 else { return false }
-            return data[data.index(data.startIndex, offsetBy: end - 2)] == 0xFF
-                && data[data.index(data.startIndex, offsetBy: end - 1)] == 0xD9
+            if isCompleteJPEG(data) { return true }
+            // Samsung motion-photo/panorama trailers can omit the EOI marker
+            // before their SEFT index; the SEFT marker at EOF is the proof.
+            return data.count >= 4 && data.suffix(4).elementsEqual([0x53, 0x45, 0x46, 0x54])
         }
         if type == "public.png" {
             let trailer: [UInt8] = [0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82]
@@ -167,6 +159,55 @@ public enum MediaProbe {
             return isValidISOBoxLayout(data)
         }
         return true
+    }
+
+    /// Walk the top-level JPEG segments to the EOI marker, ignoring anything
+    /// appended after it (XMP, Samsung trailers). Skipping segment payloads
+    /// keeps EXIF thumbnails' own EOI bytes from masquerading as the end.
+    private static func isCompleteJPEG(_ data: Data) -> Bool {
+        let bytes = [UInt8](data)
+        let count = bytes.count
+        guard count >= 4, bytes[0] == 0xFF, bytes[1] == 0xD8 else { return false }
+        var index = 2
+        while index < count {
+            guard bytes[index] == 0xFF else { return false }
+            while index < count, bytes[index] == 0xFF { index += 1 }
+            guard index < count else { return false }
+            let marker = bytes[index]
+            index += 1
+            switch marker {
+            case 0xD9:
+                return true
+            case 0xD8, 0x01, 0xD0...0xD7:
+                continue
+            default:
+                guard index + 2 <= count else { return false }
+                let length = Int(bytes[index]) << 8 | Int(bytes[index + 1])
+                guard length >= 2 else { return false }
+                if marker == 0xDA {
+                    var scan = index + length
+                    guard scan <= count else { return false }
+                    while scan < count {
+                        guard bytes[scan] == 0xFF else { scan += 1; continue }
+                        guard scan + 1 < count else { return false }
+                        let next = bytes[scan + 1]
+                        if next == 0x00 || next == 0xFF {
+                            scan += next == 0xFF ? 1 : 2
+                        } else if (0xD0...0xD7).contains(next) {
+                            scan += 2
+                        } else {
+                            break
+                        }
+                    }
+                    guard scan < count else { return false }
+                    index = scan
+                } else {
+                    index += length
+                    guard index <= count else { return false }
+                }
+            }
+        }
+        return false
     }
 
     private static func isValidISOBoxLayout(_ data: Data) -> Bool {
