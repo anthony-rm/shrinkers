@@ -1,0 +1,20 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    # The same gate a local change must pass: module boundaries + build +
+    # the full Swift Testing suite.
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify (boundaries + build + tests)
+        run: ./scripts/verify_swift.sh
+
+      - name: Build the .app
+        run: ./scripts/build_swift_app.sh

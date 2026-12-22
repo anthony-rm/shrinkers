@@ -1,0 +1,472 @@
+import AppKit
+import AVFoundation
+import AVKit
+import ImageIO
+import ShrinkersCore
+import ShrinkersPhotoKit
+import SwiftUI
+
+/// Observable box for the asynchronous preview load. A reference type keeps
+/// the SwiftUI macros out of this file (the CLT build has no SwiftUIMacros
+/// plugin); existing views use the same ObservableObject pattern.
+@MainActor
+final class AssetPreviewState: ObservableObject {
+    @Published var image: NSImage?
+    @Published var videoAsset: AVAsset?
+    @Published var localVideoURL: URL?
+    @Published var liveMotionURL: URL?
+    @Published var isLoadingLiveMotion = false
+    @Published var isLoading = true
+}
+
+@MainActor
+final class ThumbnailState: ObservableObject {
+    @Published var image: NSImage?
+}
+
+/// The main-window preview: the original photo or video is shown as soon as
+/// the report opens. Images zoom, videos play; nothing in the library changes.
+struct AssetPreviewStage: View {
+    @ObservedObject var model: ShrinkersFlow
+    let asset: AssetSnapshot
+    @StateObject private var state = AssetPreviewState()
+    @StateObject private var comparison = ComparisonController()
+    @StateObject private var liveStage = LivePhotoStageState()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var context: String {
+        model.sourceIsFolder ? "folder" : (DemoMode.isActive ? "demo" : "photos")
+    }
+
+    private var cacheKey: String {
+        "\(context)|\(asset.localIdentifier)"
+    }
+
+    private var preparedPreview: PreparedItem? {
+        guard let preview = model.focusedPreview,
+              preview.asset.localIdentifier == asset.localIdentifier else { return nil }
+        return preview
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            header
+            previewArea
+            statusLine
+            footer
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .nativeGlassCard(cornerRadius: 16)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.20), value: preparedPreview?.id)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: model.isPreparingFocusedPreview)
+        .contextMenu {
+            Button(localized("Delete…")) { model.requestDeletion(of: asset) }
+        }
+        .task(id: cacheKey) {
+            await loadPreview()
+        }
+        .onChange(of: preparedPreview?.id) { _ in
+            if preparedPreview == nil { comparison.teardown() }
+        }
+        .onDisappear { comparison.teardown() }
+        .sheet(isPresented: $liveStage.sheetPresented) {
+            LivePhotoActionSheet(
+                action: liveStage.action, state: state,
+                onCancel: { liveStage.sheetPresented = false },
+                onPreview: { action, frameTime in
+                    liveStage.sheetPresented = false
+                    Task { await model.prepareFocusedLivePreview(
+                        action: action, stillFrameTime: frameTime
+                    ) }
+                }
+            )
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(DisplayFormat.mediaTitle(for: asset))
+                        .font(.headline)
+                    if asset.hasAdjustments { Badge(text: localized("Edited")) }
+                    if asset.isFavorite { Badge(text: localized("Favorite")) }
+                }
+                if let date = asset.creationDate {
+                    Text(DisplayFormat.date(date))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(sizeText)
+                    .font(.callout.weight(.medium).monospacedDigit())
+                Text(DisplayFormat.projectedLine(for: asset, preset: model.preset, overrides: model.encodingOverrides))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var previewArea: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 12).fill(Color.black.opacity(0.07))
+            if let prepared = preparedPreview {
+                BeforeAfterComparison(item: prepared, controller: comparison)
+                    .transition(.opacity)
+            } else if let videoAsset = state.videoAsset {
+                VideoPreviewItemView(asset: videoAsset, identity: cacheKey)
+            } else if let localVideoURL = state.localVideoURL {
+                VideoPreviewView(url: localVideoURL, autoPlay: true)
+                    .id(cacheKey)
+            } else if let image = state.image {
+                ZoomableLoadedImageView(image: image, identity: cacheKey)
+            } else if state.isLoading {
+                VStack(spacing: 8) {
+                    ProgressView()
+                    Text(localized("Loading preview…"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                VStack(spacing: 8) {
+                    Image(systemName: asset.kind == .video ? "video" : "photo")
+                        .font(.system(size: 28, weight: .light))
+                        .foregroundStyle(.secondary)
+                    Text(localized("Preview unavailable"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if model.isPreparingFocusedPreview {
+                RoundedRectangle(cornerRadius: 12).fill(Color.black.opacity(0.22))
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text(localized("Compressing…"))
+                        .font(.callout.weight(.medium))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .nativeGlassPill()
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(minHeight: 160)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    @ViewBuilder
+    private var statusLine: some View {
+        if let prepared = preparedPreview {
+            PreparedFactsStrip(item: prepared)
+        } else if let failure = model.focusedPreviewFailure {
+            Text(failure)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        } else if let result = model.lastReplacedFocusedItem {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                Text(localized("Saved %@", DisplayFormat.bytes(result.savedBytes)))
+                    .font(.callout.weight(.medium).monospacedDigit())
+            }
+        } else if asset.kind == .livePhoto && !asset.hasAdjustments {
+            EmptyView()
+        } else if let reason = DisplayFormat.skippedReason(
+            for: asset, preset: model.preset, overrides: model.encodingOverrides
+        ) {
+            Text(reason)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var footer: some View {
+        HStack(alignment: .center, spacing: 10) {
+            if preparedPreview != nil {
+                if model.isApplyingFocusedReplacement {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text(localized("Replacing in Photos…"))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                Button(localized("Keep Original")) {
+                    model.keepFocusedPreview()
+                }
+                .nativeButton()
+                .controlSize(.large)
+                .disabled(model.isApplyingFocusedReplacement)
+                Button(localized("Replace Original")) {
+                    Task { await model.replaceFocusedPreview() }
+                }
+                .nativeProminentButton()
+                .controlSize(.large)
+                .disabled(model.isApplyingFocusedReplacement)
+            } else {
+                Spacer(minLength: 8)
+                Button {
+                    model.requestDeletion(of: asset)
+                } label: {
+                    Label(localized("Delete…"), systemImage: "trash")
+                }
+                .nativeButton()
+                .controlSize(.large)
+                .disabled(model.isDeleting || model.isPreparingFocusedPreview || model.isApplyingFocusedReplacement)
+                if asset.kind == .livePhoto {
+                    Button(localized("Convert to Still")) {
+                        liveStage.open(.convertToStill)
+                    }
+                    .nativeButton()
+                    .controlSize(.large)
+                    .disabled(!model.canPrepareFocusedLivePreview)
+                    Button(localized("Compress Live Photo")) {
+                        liveStage.open(.compressLivePhoto)
+                    }
+                    .nativeProminentButton()
+                    .controlSize(.large)
+                    .disabled(!model.canPrepareFocusedLivePreview)
+                } else {
+                    Button(model.isSelected(asset) ? localized("Keep") : localized("Compress")) {
+                        model.toggleDecision(for: asset)
+                    }
+                    .nativeButton()
+                    .controlSize(.large)
+                    .disabled(!model.isSelectable(asset) || model.isPreparingFocusedPreview)
+                    Button {
+                        Task { await model.prepareFocusedPreview() }
+                    } label: {
+                        Label(localized("Preview Compressed"), systemImage: "eye")
+                    }
+                    .nativeProminentButton()
+                    .controlSize(.large)
+                    .disabled(!model.canPreviewFocusedAsset)
+                }
+            }
+        }
+    }
+
+    private var sizeText: String {
+        guard let size = asset.knownByteSize else { return localized("Unknown size") }
+        return DisplayFormat.bytes(size)
+    }
+
+    private func loadPreview() async {
+        state.image = nil
+        state.videoAsset = nil
+        state.localVideoURL = nil
+        state.liveMotionURL = nil
+        state.isLoadingLiveMotion = false
+        state.isLoading = true
+
+        if model.sourceIsFolder {
+            let url = URL(fileURLWithPath: asset.localIdentifier)
+            if asset.kind == .video {
+                state.localVideoURL = url
+            } else {
+                state.image = Self.downsampledImage(at: url, maxPixelSize: 2400)
+            }
+            state.isLoading = false
+            return
+        }
+
+        if DemoMode.isActive {
+            if let url = await DemoMode.previewFile(for: asset), !Task.isCancelled {
+                if asset.kind == .video {
+                    state.localVideoURL = url
+                } else {
+                    state.image = Self.downsampledImage(at: url, maxPixelSize: 1600)
+                }
+            }
+            if asset.kind == .livePhoto && !asset.hasAdjustments {
+                state.isLoadingLiveMotion = true
+                state.liveMotionURL = await DemoMode.liveMotionPreviewFile()
+                state.isLoadingLiveMotion = false
+            }
+            state.isLoading = false
+            return
+        }
+
+        if asset.kind == .video {
+            async let poster = PhotoKitPreviewLoader.shared.previewImage(
+                for: asset.localIdentifier, maxPixelSize: 2400
+            )
+            async let video = PhotoKitPreviewLoader.shared.videoAsset(for: asset.localIdentifier)
+            let (loadedImage, loadedVideo) = await (poster, video)
+            guard !Task.isCancelled else { return }
+            state.image = loadedImage
+            state.videoAsset = loadedVideo
+        } else if asset.kind == .livePhoto && !asset.hasAdjustments {
+            state.isLoadingLiveMotion = true
+            async let still = PhotoKitPreviewLoader.shared.previewImage(
+                for: asset.localIdentifier, maxPixelSize: 2400
+            )
+            async let motion = PhotoKitPreviewLoader.shared.liveMotionURL(
+                for: asset.localIdentifier
+            )
+            let (loadedImage, loadedMotion) = await (still, motion)
+            guard !Task.isCancelled else { return }
+            state.image = loadedImage
+            state.liveMotionURL = loadedMotion
+            state.isLoadingLiveMotion = false
+        } else {
+            let loaded = await PhotoKitPreviewLoader.shared.previewImage(
+                for: asset.localIdentifier, maxPixelSize: 2400
+            )
+            guard !Task.isCancelled else { return }
+            state.image = loaded
+        }
+        state.isLoading = false
+    }
+
+    fileprivate static func downsampledImage(at url: URL, maxPixelSize: CGFloat) -> NSImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+            return NSImage(contentsOf: url)
+        }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return NSImage(contentsOf: url)
+        }
+        return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+    }
+}
+
+/// Small thumbnail shown in the largest-items list.
+struct AssetThumbnailView: View {
+    let asset: AssetSnapshot
+    let isFolder: Bool
+    let isDemo: Bool
+    let size: CGFloat
+    @StateObject private var state = ThumbnailState()
+
+    private var cacheKey: String {
+        "\(isFolder ? "folder" : (isDemo ? "demo" : "photos"))|\(asset.localIdentifier)"
+    }
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.08))
+            if let image = state.image {
+                Image(nsImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: size, height: size)
+                    .clipped()
+            } else {
+                Image(systemName: asset.kind.symbolName)
+                    .font(.system(size: size * 0.36))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: 7))
+        .overlay(alignment: .bottomTrailing) {
+            if asset.kind == .video {
+                Image(systemName: "play.fill")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(3)
+                    .background(Circle().fill(Color.black.opacity(0.6)))
+                    .padding(3)
+            }
+        }
+        .task(id: cacheKey) {
+            await loadThumbnail()
+        }
+    }
+
+    private func loadThumbnail() async {
+        state.image = nil
+        if isFolder {
+            let url = URL(fileURLWithPath: asset.localIdentifier)
+            state.image = AssetPreviewStage.downsampledImage(at: url, maxPixelSize: size * 2)
+        } else if isDemo {
+            if let url = await DemoMode.previewFile(for: asset), !Task.isCancelled {
+                state.image = AssetPreviewStage.downsampledImage(at: url, maxPixelSize: size * 2)
+            }
+        } else {
+            let loaded = await PhotoKitPreviewLoader.shared.thumbnail(
+                for: asset.localIdentifier, pixelSize: size * 2
+            )
+            guard !Task.isCancelled else { return }
+            state.image = loaded
+        }
+    }
+}
+
+/// NSImage-backed zoom canvas (reuses the same pinch/scroll/double-click
+/// behaviour as the side-by-side preview).
+struct ZoomableLoadedImageView: NSViewRepresentable {
+    let image: NSImage
+    let identity: String
+
+    func makeNSView(context: Context) -> ZoomCanvasView {
+        let view = ZoomCanvasView()
+        view.load(image: image, identity: identity)
+        return view
+    }
+
+    func updateNSView(_ nsView: ZoomCanvasView, context: Context) {
+        if nsView.imageIdentity != identity {
+            nsView.load(image: image, identity: identity)
+        }
+    }
+}
+
+/// Plays an AVAsset obtained from PhotoKit without copying it to staging.
+/// Each AVPlayer gets a fresh AVPlayerItem: reusing one item across players
+/// throws ("cannot be associated with more than one instance of AVPlayer"),
+/// which crashed when a comparison was dismissed back to the original video.
+struct VideoPreviewItemView: NSViewRepresentable {
+    let asset: AVAsset
+    let identity: String
+
+    final class Coordinator {
+        var identity: String?
+        var asset: AVAsset?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> AVPlayerView {
+        let view = AVPlayerView()
+        view.controlsStyle = .inline
+        view.showsFullScreenToggleButton = true
+        let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+        view.player = player
+        player.play()
+        context.coordinator.identity = identity
+        context.coordinator.asset = asset
+        return view
+    }
+
+    func updateNSView(_ nsView: AVPlayerView, context: Context) {
+        let coordinator = context.coordinator
+        guard coordinator.identity != identity || coordinator.asset !== asset else { return }
+        nsView.player?.pause()
+        nsView.player?.replaceCurrentItem(with: nil)
+        let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+        nsView.player = player
+        player.play()
+        coordinator.identity = identity
+        coordinator.asset = asset
+    }
+
+    static func dismantleNSView(_ nsView: AVPlayerView, coordinator: Coordinator) {
+        nsView.player?.pause()
+        nsView.player?.replaceCurrentItem(with: nil)
+        nsView.player = nil
+    }
+}
