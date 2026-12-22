@@ -95,6 +95,7 @@ private struct NativeActionButtonShapeModifier: ViewModifier {
 private struct NativeProminentButtonModifier: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
+        #if swift(>=6.2) && canImport(SwiftUI, _version: 7.0)
         if #available(macOS 26.0, *) {
             content.buttonStyle(.glassProminent).buttonBorderShape(.roundedRectangle(radius: 12))
         } else if #available(macOS 14.0, *) {
@@ -102,12 +103,20 @@ private struct NativeProminentButtonModifier: ViewModifier {
         } else {
             content.buttonStyle(.borderedProminent)
         }
+        #else
+        if #available(macOS 14.0, *) {
+            content.buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius: 12))
+        } else {
+            content.buttonStyle(.borderedProminent)
+        }
+        #endif
     }
 }
 
 private struct NativeButtonModifier: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
+        #if swift(>=6.2) && canImport(SwiftUI, _version: 7.0)
         if #available(macOS 26.0, *) {
             content.buttonStyle(.glass).buttonBorderShape(.roundedRectangle(radius: 12))
         } else if #available(macOS 14.0, *) {
@@ -115,11 +124,20 @@ private struct NativeButtonModifier: ViewModifier {
         } else {
             content.buttonStyle(.bordered)
         }
+        #else
+        if #available(macOS 14.0, *) {
+            content.buttonStyle(.bordered).buttonBorderShape(.roundedRectangle(radius: 12))
+        } else {
+            content.buttonStyle(.bordered)
+        }
+        #endif
     }
 }
 
 private struct NativeIconButtonModifier: ViewModifier {
+    @ViewBuilder
     func body(content: Content) -> some View {
+        #if swift(>=6.2) && canImport(SwiftUI, _version: 7.0)
         if #available(macOS 26.0, *) {
             content.buttonStyle(.glass).buttonBorderShape(.circle)
         } else if #available(macOS 14.0, *) {
@@ -127,6 +145,13 @@ private struct NativeIconButtonModifier: ViewModifier {
         } else {
             content.buttonStyle(.bordered)
         }
+        #else
+        if #available(macOS 14.0, *) {
+            content.buttonStyle(.bordered).buttonBorderShape(.circle)
+        } else {
+            content.buttonStyle(.bordered)
+        }
+        #endif
     }
 }
 
@@ -154,6 +179,7 @@ private struct NativeGlassBarModifier: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        #if swift(>=6.2) && canImport(SwiftUI, _version: 7.0)
         if #available(macOS 26.0, *) {
             content
                 .glassEffect(.regular, in: shape)
@@ -164,6 +190,12 @@ private struct NativeGlassBarModifier: ViewModifier {
                 .overlay(shape.stroke(Color.primary.opacity(0.1), lineWidth: 1))
                 .shadow(color: .black.opacity(0.16), radius: 14, y: 5)
         }
+        #else
+        content
+            .background(.regularMaterial, in: shape)
+            .overlay(shape.stroke(Color.primary.opacity(0.1), lineWidth: 1))
+            .shadow(color: .black.opacity(0.16), radius: 14, y: 5)
+        #endif
     }
 }
 
@@ -174,6 +206,7 @@ private struct NativeGlassCardModifier: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        #if swift(>=6.2) && canImport(SwiftUI, _version: 7.0)
         if #available(macOS 26.0, *) {
             content
                 .glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
@@ -184,6 +217,12 @@ private struct NativeGlassCardModifier: ViewModifier {
                 .overlay(shape.stroke(Color.primary.opacity(0.08), lineWidth: 1))
                 .shadow(color: .black.opacity(0.10), radius: 10, y: 3)
         }
+        #else
+        content
+            .background(.regularMaterial, in: shape)
+            .overlay(shape.stroke(Color.primary.opacity(0.08), lineWidth: 1))
+            .shadow(color: .black.opacity(0.10), radius: 10, y: 3)
+        #endif
     }
 }
 
@@ -192,10 +231,14 @@ private struct NativeGlassPillModifier: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
+        #if swift(>=6.2) && canImport(SwiftUI, _version: 7.0)
         if #available(macOS 26.0, *) {
             content.glassEffect(interactive ? .regular.interactive() : .regular, in: Capsule())
         } else {
             content.background(.regularMaterial, in: Capsule())
         }
+        #else
+        content.background(.regularMaterial, in: Capsule())
+        #endif
     }
 }

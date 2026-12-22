@@ -69,7 +69,7 @@ public struct PhotoKitOriginalExporter: OriginalExporting {
             uniformTypeIdentifier: still.uniformTypeIdentifier,
             byteSize: still.byteSize + motionSize,
             pairedVideoURL: motionURL,
-            pairedVideoTypeIdentifier: typeIdentifier ?? "com.apple.quicktime-movie",
+            pairedVideoTypeIdentifier: typeIdentifier,
             pairedVideoByteSize: motionSize
         )
     }
