@@ -1,7 +1,16 @@
 .build/
 .swiftpm/
 dist/
+build/
 .DS_Store
 *.photoslibrary
 *.xcuserstate
 DerivedData/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+session.json
+ShrinkersLog.json
+History.json
+PreparedRun.json
+Backups/
