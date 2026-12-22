@@ -182,8 +182,12 @@ private func photo(_ id: String, size: Int64) -> AssetSnapshot {
         #expect(flow.selectedIdentifiers.isEmpty)
         #expect(flow.selectedEstimatedSavings == 0)
 
+        #expect(flow.preset == .keep4K)
+        #expect(flow.photoFormat == .matchOriginal)
+
         flow.threshold = SelectionRules.defaultThreshold
         #expect(flow.selectedIdentifiers == ["big-video"])
+        flow.preset = .balanced
         let balanced = flow.selectedEstimatedSavings
         #expect(balanced == 146_305_280)
 

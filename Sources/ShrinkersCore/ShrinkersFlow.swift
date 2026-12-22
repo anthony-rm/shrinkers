@@ -47,10 +47,10 @@ public final class ShrinkersFlow: ObservableObject {
     @Published public private(set) var scanFailureMessage: String?
     /// nil for the Photos library; the folder name for a plain-folder source.
     @Published public private(set) var sourceName: String?
-    @Published public var preset: Preset = .balanced {
+    @Published public var preset: Preset = .keep4K {
         didSet { if oldValue != preset { invalidateFocusedPreviewForSettings() } }
     }
-    @Published public var photoFormat: PhotoOutputFormat = .heic {
+    @Published public var photoFormat: PhotoOutputFormat = .matchOriginal {
         didSet { if oldValue != photoFormat { invalidateFocusedPreviewForSettings() } }
     }
     /// Optional auto-select cutoff; nil (the default) selects nothing
