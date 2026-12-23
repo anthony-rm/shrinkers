@@ -8,13 +8,18 @@ private final class SpyUndoer: LibraryUndoing, @unchecked Sendable {
     private(set) var undoneEntries: [HistoryEntry] = []
     var outcome: UndoOutcome = .restored(restoredIdentifier: "restored-asset")
 
-    func undo(_ entry: HistoryEntry) async -> UndoOutcome {
+    private func withLock<T>(_ body: () -> T) -> T {
         lock.lock()
-        undoCallCount += 1
-        undoneEntries.append(entry)
-        let result = outcome
-        lock.unlock()
-        return result
+        defer { lock.unlock() }
+        return body()
+    }
+
+    func undo(_ entry: HistoryEntry) async -> UndoOutcome {
+        withLock {
+            undoCallCount += 1
+            undoneEntries.append(entry)
+            return outcome
+        }
     }
 
     func setOutcome(_ outcome: UndoOutcome) {

@@ -38,7 +38,8 @@ import Testing
         let tracks = try await asset.loadTracks(withMediaType: .video)
         let track = try #require(tracks.first)
         let formats = try await track.load(.formatDescriptions)
-        let subType = try #require(formats.first).map { CMFormatDescriptionGetMediaSubType($0) }
+        let format = try #require(formats.first)
+        let subType = CMFormatDescriptionGetMediaSubType(format)
         #expect(subType == kCMVideoCodecType_H264)
 
         let original = ExportedOriginal(

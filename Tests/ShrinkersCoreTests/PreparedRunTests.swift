@@ -100,7 +100,7 @@ import Testing
         #expect(harness.store.load()?.remaining.map(\.id) == ["p1"])
         #expect(harness.store.load()?.results.count == 1)
 
-        await second.keepPreviewCurrent()
+        second.keepPreviewCurrent()
         #expect(second.phase == .summary)
         #expect(second.run?.summary?.plannedCount == 2)
         #expect(second.run?.summary?.results.count == 2)

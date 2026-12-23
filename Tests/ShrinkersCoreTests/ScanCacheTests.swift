@@ -60,25 +60,29 @@ private final class CachedFakeLoader: LibraryLoader, CachedLibraryLoader, @unche
         lock.unlock()
     }
 
-    func loadAll() async throws -> [AssetSnapshot] {
+    private func withLock<T>(_ body: () -> T) -> T {
         lock.lock()
-        fullLoads += 1
-        let callback = onFullLoad
-        let result = storedAssets
-        lock.unlock()
-        callback?()
-        return result
+        defer { lock.unlock() }
+        return body()
+    }
+
+    func loadAll() async throws -> [AssetSnapshot] {
+        let snapshot = withLock { () -> (callback: (@Sendable () -> Void)?, assets: [AssetSnapshot]) in
+            fullLoads += 1
+            return (onFullLoad, storedAssets)
+        }
+        snapshot.callback?()
+        return snapshot.assets
     }
 
     func loadAll(reusing cached: [AssetSnapshot]) async throws -> [AssetSnapshot] {
-        lock.lock()
-        incrementalLoads += 1
-        reusedInputs.append(cached)
-        let callback = onIncrementalLoad
-        let result = storedAssets
-        lock.unlock()
-        callback?()
-        return result
+        let snapshot = withLock { () -> (callback: (@Sendable () -> Void)?, assets: [AssetSnapshot]) in
+            incrementalLoads += 1
+            reusedInputs.append(cached)
+            return (onIncrementalLoad, storedAssets)
+        }
+        snapshot.callback?()
+        return snapshot.assets
     }
 }
 
