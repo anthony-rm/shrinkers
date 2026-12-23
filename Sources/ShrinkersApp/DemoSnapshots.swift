@@ -45,6 +45,27 @@ enum DemoSnapshots {
         }
         render(ReportView(model: model), size: window, name: "report", in: directory)
 
+        // Trim the shortest demo video and capture the focused stage with the
+        // verified trimmed copy, then discard the copy without replacing.
+        if let video = model.report?.assets.first(where: {
+            $0.kind == .video && !$0.hasAdjustments && $0.localIdentifier == "demo-video-6"
+        }) {
+            model.focus(on: video)
+            await model.prepareTrimmedFocusedPreview(range: TrimRange(start: 1, duration: 2))
+            if let preview = model.focusedPreview, let source = await DemoMode.previewFile(for: video) {
+                render(ReportView(model: model), size: window, name: "trim-preview", in: directory)
+                render(
+                    VideoTrimSheet(
+                        asset: video, source: .url(source), model: model,
+                        onCancel: {}, onTrim: { _ in }
+                    ),
+                    size: CGSize(width: 600, height: 500), name: "trim-sheet", in: directory
+                )
+                print("trim snapshot: prepared \(preview.copyBytes) bytes, range \(String(describing: preview.trimRange))")
+            }
+            model.keepFocusedPreview()
+        }
+
         // Explicit threshold for this scripted demo so the edited demo video
         // is selected and the queue stops on the disclosure sheet instead.
         model.threshold = SelectionRules.defaultThreshold

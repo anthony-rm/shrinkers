@@ -498,9 +498,24 @@ private struct DemoCompressor: MediaCompressing {
         guard asset.kind != .livePhoto else {
             throw ReplacementError.compressFailed(localized("Live Photos are skipped."))
         }
+        // The generated demo clip is much shorter than the advertised demo
+        // duration; trim the same share of the real clip so the sheet's
+        // range still maps onto the fixture.
+        var encodeRange = trimRange
+        if let trimRange, asset.kind == .video, asset.duration > 0,
+           let resolved = trimRange.resolved(forTotalDuration: asset.duration) {
+            let actual = (try? await AVURLAsset(url: original.url).load(.duration).seconds) ?? 0
+            if actual >= TrimRange.minimumDuration * 2 {
+                let start = resolved.start / asset.duration * actual
+                let span = resolved.duration / asset.duration * actual
+                let mappedStart = min(start, actual - TrimRange.minimumDuration - 0.05)
+                let mappedSpan = max(TrimRange.minimumDuration, min(span, actual - mappedStart))
+                encodeRange = TrimRange(start: mappedStart, duration: mappedSpan)
+            }
+        }
         try await ShrinkersMediaConverter().compress(
             original: original, asset: asset, preset: preset, overrides: overrides,
-            photoFormat: photoFormat, trimRange: trimRange, outputURL: outputURL
+            photoFormat: photoFormat, trimRange: encodeRange, outputURL: outputURL
         )
     }
 
