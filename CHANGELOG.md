@@ -16,6 +16,7 @@ Notable changes to Shrinkers, newest first. Versions are SemVer; every release a
 ### Changed
 
 - CI runs on the Xcode 27 runner.
+- New app icon: a large photo print and a smaller copy of the same picture with an inward-chevron compress seal on a teal squircle tile — part of the shared Lightfast icon family with Keepers.
 
 ## [0.2.0] - 2026-12-23
 

@@ -4,6 +4,10 @@
 # No design dependencies and no committed binaries: the script is the
 # reproducible source of the .icns.
 #
+# Icon: a large photo print and a much smaller copy of the same picture with
+# an inward-chevron compress seal, on a teal squircle tile. Keepers shares the
+# tile, print and landscape language in blue across the Lightfast suite.
+#
 # Usage: scripts/make_app_icon.sh [output.icns]
 set -euo pipefail
 
@@ -22,34 +26,215 @@ let args = CommandLine.arguments
 let outPath = args[1]
 let pixels = Int(args[2])!
 
+let size = CGFloat(pixels)
+let scale = size / 1024.0
+
 let ctx = CGContext(
     data: nil, width: pixels, height: pixels,
     bitsPerComponent: 8, bytesPerRow: 0,
     space: CGColorSpaceCreateDeviceRGB(),
-    bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
+    bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
 )!
 
-// Deep teal: savings, not Photos blue.
-let background = CGColor(red: 0.08, green: 0.52, blue: 0.42, alpha: 1)
-ctx.setFillColor(background)
-ctx.fill(CGRect(x: 0, y: 0, width: pixels, height: pixels))
-
-let s = CGFloat(pixels)
-func rounded(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ r: CGFloat) {
-    ctx.addPath(CGPath(roundedRect: CGRect(x: x, y: y, width: w, height: h),
-                       cornerWidth: r, cornerHeight: r, transform: nil))
+func c(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> CGColor {
+    CGColor(red: r, green: g, blue: b, alpha: a)
+}
+func rr(_ rect: CGRect, _ radius: CGFloat) -> CGPath {
+    CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
 }
 
-// The original frame: a white rounded outline.
-ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
-ctx.setLineWidth(s * 0.05)
-rounded(s * 0.13, s * 0.13, s * 0.74, s * 0.74, s * 0.15)
-ctx.drawPath(using: .stroke)
+// macOS-style squircle tile: 824 pt centred on a 1024 canvas, superellipse n=5.
+let tileRect = CGRect(x: 100, y: 100, width: 824, height: 824)
+func squirclePath(_ rect: CGRect, n: CGFloat = 5.0, samples: Int = 720) -> CGPath {
+    let cx = rect.midX, cy = rect.midY
+    let a = rect.width / 2, b = rect.height / 2
+    let p = CGMutablePath()
+    for i in 0...samples {
+        let t = CGFloat(i) / CGFloat(samples) * 2 * .pi
+        let ct = cos(t), st = sin(t)
+        let x = cx + a * (ct < 0 ? -1 : 1) * pow(abs(ct), 2 / n)
+        let y = cy + b * (st < 0 ? -1 : 1) * pow(abs(st), 2 / n)
+        if i == 0 { p.move(to: CGPoint(x: x, y: y)) } else { p.addLine(to: CGPoint(x: x, y: y)) }
+    }
+    p.closeSubpath()
+    return p
+}
 
-// The smaller copy inside it: the same frame, shrunk.
-ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
-rounded(s * 0.32, s * 0.32, s * 0.36, s * 0.36, s * 0.08)
+let tile = squirclePath(tileRect)
+
+// Shrinkers teal: fresh mint at the top, brand teal, deep teal at the foot.
+let topColor = c(0.28, 0.82, 0.66)
+let midColor = c(0.08, 0.58, 0.45)
+let bottomColor = c(0.03, 0.28, 0.30)
+let glowColor = c(0.60, 0.95, 0.82)
+
+ctx.scaleBy(x: scale, y: scale)
+let rgb = CGColorSpaceCreateDeviceRGB()
+
+// Drop shadow under the tile.
+ctx.saveGState()
+ctx.setShadow(offset: CGSize(width: 0, height: -18), blur: 38, color: c(0, 0, 0, 0.34))
+ctx.addPath(tile)
+ctx.setFillColor(bottomColor)
 ctx.fillPath()
+ctx.restoreGState()
+
+// Tile fill: vertical gradient + soft radial glow from the top.
+ctx.saveGState()
+ctx.addPath(tile)
+ctx.clip()
+let bgGrad = CGGradient(colorsSpace: rgb,
+                        colors: [topColor, midColor, bottomColor] as CFArray,
+                        locations: [0.0, 0.48, 1.0])!
+ctx.drawLinearGradient(bgGrad,
+                       start: CGPoint(x: 512, y: 924),
+                       end: CGPoint(x: 512, y: 100),
+                       options: [])
+
+let glowGrad = CGGradient(colorsSpace: rgb,
+                          colors: [glowColor.copy(alpha: 0.55)!, c(1, 1, 1, 0.0)] as CFArray,
+                          locations: [0.0, 1.0])!
+ctx.drawRadialGradient(glowGrad,
+                       startCenter: CGPoint(x: 400, y: 900), startRadius: 0,
+                       endCenter: CGPoint(x: 400, y: 900), endRadius: 640,
+                       options: [])
+
+// Deepen the bottom corners a little.
+let shadeGrad = CGGradient(colorsSpace: rgb,
+                           colors: [c(0, 0, 0, 0.0), c(0, 0, 0, 0.20)] as CFArray,
+                           locations: [0.55, 1.0])!
+ctx.drawLinearGradient(shadeGrad,
+                       start: CGPoint(x: 512, y: 700),
+                       end: CGPoint(x: 512, y: 100),
+                       options: [])
+ctx.restoreGState()
+
+// Glass rim: bright top edge, faint dark bottom edge.
+ctx.saveGState()
+ctx.addPath(tile)
+ctx.setStrokeColor(c(1, 1, 1, 0.34))
+ctx.setLineWidth(4)
+ctx.strokePath()
+ctx.restoreGState()
+
+// MARK: Photo print
+
+func drawPhotoPrint(center: CGPoint, width w: CGFloat, rotation deg: CGFloat,
+                    border: CGFloat, bottomBorder: CGFloat, shadow: Bool,
+                    dim: CGFloat = 0) {
+    let h = w * 1.18
+    ctx.saveGState()
+    ctx.translateBy(x: center.x, y: center.y)
+    ctx.rotate(by: deg * .pi / 180)
+    let card = CGRect(x: -w / 2, y: -h / 2, width: w, height: h)
+    let cardPath = rr(card, w * 0.085)
+    if shadow {
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: -14), blur: 26, color: c(0, 0, 0, 0.30))
+        ctx.addPath(cardPath)
+        ctx.setFillColor(c(1, 1, 1))
+        ctx.fillPath()
+        ctx.restoreGState()
+    }
+    ctx.addPath(cardPath)
+    ctx.setFillColor(c(1, 1, 1))
+    ctx.fillPath()
+
+    let photoRect = CGRect(x: card.minX + border, y: card.minY + bottomBorder,
+                           width: card.width - 2 * border,
+                           height: card.height - border - bottomBorder)
+    ctx.saveGState()
+    ctx.addPath(rr(photoRect, border * 0.45))
+    ctx.clip()
+    let sky = CGGradient(colorsSpace: rgb,
+                         colors: [c(1.0, 0.90, 0.66), c(1.0, 0.72, 0.50), c(0.97, 0.47, 0.42)] as CFArray,
+                         locations: [0.0, 0.55, 1.0])!
+    ctx.drawLinearGradient(sky,
+                           start: CGPoint(x: photoRect.midX, y: photoRect.maxY),
+                           end: CGPoint(x: photoRect.midX, y: photoRect.minY),
+                           options: [])
+    // Sun
+    let sunR = photoRect.width * 0.115
+    let sunC = CGPoint(x: photoRect.minX + photoRect.width * 0.70,
+                       y: photoRect.minY + photoRect.height * 0.64)
+    ctx.setFillColor(c(1.0, 0.96, 0.80))
+    ctx.fillEllipse(in: CGRect(x: sunC.x - sunR, y: sunC.y - sunR, width: sunR * 2, height: sunR * 2))
+    // Far ridge
+    let far = CGMutablePath()
+    far.move(to: CGPoint(x: photoRect.minX, y: photoRect.minY))
+    far.addLine(to: CGPoint(x: photoRect.minX, y: photoRect.minY + photoRect.height * 0.34))
+    far.addLine(to: CGPoint(x: photoRect.minX + photoRect.width * 0.26, y: photoRect.minY + photoRect.height * 0.58))
+    far.addLine(to: CGPoint(x: photoRect.minX + photoRect.width * 0.47, y: photoRect.minY + photoRect.height * 0.39))
+    far.addLine(to: CGPoint(x: photoRect.minX + photoRect.width * 0.72, y: photoRect.minY + photoRect.height * 0.62))
+    far.addLine(to: CGPoint(x: photoRect.maxX, y: photoRect.minY + photoRect.height * 0.42))
+    far.addLine(to: CGPoint(x: photoRect.maxX, y: photoRect.minY))
+    far.closeSubpath()
+    ctx.addPath(far)
+    ctx.setFillColor(c(0.36, 0.29, 0.58))
+    ctx.fillPath()
+    // Near ridge
+    let near = CGMutablePath()
+    near.move(to: CGPoint(x: photoRect.minX, y: photoRect.minY))
+    near.addLine(to: CGPoint(x: photoRect.minX, y: photoRect.minY + photoRect.height * 0.22))
+    near.addLine(to: CGPoint(x: photoRect.minX + photoRect.width * 0.20, y: photoRect.minY + photoRect.height * 0.42))
+    near.addLine(to: CGPoint(x: photoRect.minX + photoRect.width * 0.40, y: photoRect.minY + photoRect.height * 0.25))
+    near.addLine(to: CGPoint(x: photoRect.minX + photoRect.width * 0.62, y: photoRect.minY + photoRect.height * 0.46))
+    near.addLine(to: CGPoint(x: photoRect.minX + photoRect.width * 0.82, y: photoRect.minY + photoRect.height * 0.28))
+    near.addLine(to: CGPoint(x: photoRect.maxX, y: photoRect.minY + photoRect.height * 0.36))
+    near.addLine(to: CGPoint(x: photoRect.maxX, y: photoRect.minY))
+    near.closeSubpath()
+    ctx.addPath(near)
+    ctx.setFillColor(c(0.16, 0.13, 0.36))
+    ctx.fillPath()
+    ctx.restoreGState()
+    if dim > 0 {
+        ctx.addPath(cardPath)
+        ctx.setFillColor(c(0.06, 0.16, 0.40, dim))
+        ctx.fillPath()
+    }
+    // Paper edge
+    ctx.addPath(cardPath)
+    ctx.setStrokeColor(c(0, 0, 0, 0.10))
+    ctx.setLineWidth(2)
+    ctx.strokePath()
+    ctx.restoreGState()
+}
+
+// MARK: Glyphs
+
+func drawSeal(center: CGPoint, radius: CGFloat, symbol: (CGPoint) -> Void) {
+    ctx.saveGState()
+    ctx.setShadow(offset: CGSize(width: 0, height: -8), blur: 16, color: c(0, 0, 0, 0.28))
+    ctx.setFillColor(c(1, 1, 1))
+    ctx.fillEllipse(in: CGRect(x: center.x - radius, y: center.y - radius,
+                               width: radius * 2, height: radius * 2))
+    ctx.restoreGState()
+    symbol(center)
+}
+
+    // One large print and one much smaller copy of the same photo.
+    drawPhotoPrint(center: CGPoint(x: 474, y: 576), width: 460, rotation: -6,
+                   border: 34, bottomBorder: 106, shadow: true)
+    drawPhotoPrint(center: CGPoint(x: 690, y: 380), width: 208, rotation: 6,
+                   border: 16, bottomBorder: 48, shadow: true)
+
+    // Compress seal: two chevrons pointing in toward each other.
+    drawSeal(center: CGPoint(x: 308, y: 318), radius: 68) { center in
+        func inwardChevron(sign: CGFloat) {
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: center.x + sign * 34, y: center.y + 25))
+            path.addLine(to: CGPoint(x: center.x + sign * 13, y: center.y))
+            path.addLine(to: CGPoint(x: center.x + sign * 34, y: center.y - 25))
+            ctx.addPath(path)
+            ctx.setStrokeColor(c(0.04, 0.40, 0.33))
+            ctx.setLineWidth(13)
+            ctx.setLineCap(.round)
+            ctx.setLineJoin(.round)
+            ctx.strokePath()
+        }
+        inwardChevron(sign: 1)
+        inwardChevron(sign: -1)
+    }
 
 let image = ctx.makeImage()!
 let dest = CGImageDestinationCreateWithURL(
