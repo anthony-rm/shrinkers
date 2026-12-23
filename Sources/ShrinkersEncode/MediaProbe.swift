@@ -299,6 +299,22 @@ public struct MediaVerifier: CopyVerifying {
         downscales4KTo1080p: Bool,
         photoDownscalesTo12MP: Bool
     ) async -> VerificationReport {
+        await verify(
+            original: original, copyURL: copyURL, kind: kind,
+            downscales4KTo1080p: downscales4KTo1080p,
+            photoDownscalesTo12MP: photoDownscalesTo12MP,
+            expectedDuration: nil
+        )
+    }
+
+    public func verify(
+        original: ExportedOriginal,
+        copyURL: URL,
+        kind: MediaKind,
+        downscales4KTo1080p: Bool,
+        photoDownscalesTo12MP: Bool,
+        expectedDuration: TimeInterval?
+    ) async -> VerificationReport {
         guard FileManager.default.fileExists(atPath: copyURL.path) else {
             return VerificationReport(failures: [.copyMissing], original: nil, copy: nil)
         }
@@ -313,7 +329,7 @@ public struct MediaVerifier: CopyVerifying {
                 )
                 var failures = VerificationRules.failures(
                     kind: .video, original: originalFacts, copy: copyFacts,
-                    expectedDimensions: expected
+                    expectedDimensions: expected, expectedDuration: expectedDuration
                 )
                 do {
                     try await MediaProbe.decodeVideoFully(at: copyURL)

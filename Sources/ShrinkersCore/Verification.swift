@@ -63,7 +63,8 @@ public enum VerificationRules {
         kind: MediaKind,
         original: MediaFacts,
         copy: MediaFacts,
-        expectedDimensions: PixelDimensions? = nil
+        expectedDimensions: PixelDimensions? = nil,
+        expectedDuration: TimeInterval? = nil
     ) -> [VerificationFailure] {
         var failures: [VerificationFailure] = []
 
@@ -85,8 +86,11 @@ public enum VerificationRules {
         }
 
         if kind == .video {
-            if abs(copy.duration - original.duration) > durationTolerance {
-                failures.append(.durationMismatch(original: original.duration, copy: copy.duration))
+            // A trim removes time on purpose; everything else must keep the
+            // original duration.
+            let expected = expectedDuration ?? original.duration
+            if abs(copy.duration - expected) > durationTolerance {
+                failures.append(.durationMismatch(original: expected, copy: copy.duration))
             }
             if original.hasAudio && !copy.hasAudio {
                 failures.append(.audioMissing)

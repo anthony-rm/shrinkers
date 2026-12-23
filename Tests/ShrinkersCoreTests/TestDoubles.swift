@@ -57,6 +57,14 @@ final class ReplacementSpy: @unchecked Sendable {
         compressCallCount += 1
     }
 
+    private(set) var compressTrimRanges: [TrimRange?] = []
+
+    func recordCompression(trimRange: TrimRange?) {
+        lock.lock(); defer { lock.unlock() }
+        compressCallCount += 1
+        compressTrimRanges.append(trimRange)
+    }
+
     func beginCompression() {
         lock.lock(); defer { lock.unlock() }
         activeCompressions += 1
@@ -81,6 +89,13 @@ final class ReplacementSpy: @unchecked Sendable {
     func recordVerifyDownscale(_ flag: Bool) {
         lock.lock(); defer { lock.unlock() }
         verifyDownscaleFlags.append(flag)
+    }
+
+    private(set) var verifyExpectedDurations: [TimeInterval?] = []
+
+    func recordVerifyExpectedDuration(_ duration: TimeInterval?) {
+        lock.lock(); defer { lock.unlock() }
+        verifyExpectedDurations.append(duration)
     }
 
     func recordVerifierCall() {
@@ -186,8 +201,8 @@ private struct SpyCompressor: MediaCompressing {
 
     func compress(original: ExportedOriginal, asset: AssetSnapshot, preset: Preset,
                   overrides: EncodingOverrides, photoFormat: PhotoOutputFormat,
-                  outputURL: URL) async throws {
-        spy.recordCompression()
+                  trimRange: TrimRange?, outputURL: URL) async throws {
+        spy.recordCompression(trimRange: trimRange)
         spy.beginCompression()
         defer { spy.endCompression() }
         if spy.compressDelayNanoseconds > 0 {
@@ -242,6 +257,19 @@ private struct SpyVerifier: CopyVerifying {
             hasAudio: false
         )
         return VerificationReport(failures: spy.verificationFailures, original: originalFact, copy: copyFact)
+    }
+
+    func verify(
+        original: ExportedOriginal, copyURL: URL, kind: MediaKind,
+        downscales4KTo1080p: Bool, photoDownscalesTo12MP: Bool,
+        expectedDuration: TimeInterval?
+    ) async -> VerificationReport {
+        spy.recordVerifyExpectedDuration(expectedDuration)
+        return await verify(
+            original: original, copyURL: copyURL, kind: kind,
+            downscales4KTo1080p: downscales4KTo1080p,
+            photoDownscalesTo12MP: photoDownscalesTo12MP
+        )
     }
 
     func verifyLivePhoto(

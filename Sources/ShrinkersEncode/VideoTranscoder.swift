@@ -23,6 +23,7 @@ public enum VideoTranscodeError: Error, LocalizedError, Equatable {
 /// source's orientation/framing, duration and metadata. Resolution is kept
 /// except for the explicit Smallest-files 4K→1080p option; already-AAC audio
 /// is remuxed untouched unless an audio bitrate override asks for re-encoding.
+/// A trim range re-encodes only that slice and starts the copy at zero.
 public struct VideoTranscoder {
     public init() {}
 
@@ -31,6 +32,7 @@ public struct VideoTranscoder {
         preset: Preset,
         overrides: EncodingOverrides = .none,
         to outputURL: URL,
+        trimRange: TrimRange? = nil,
         preserveTimedMetadata: Bool = false,
         stillImageTime: TimeInterval? = nil,
         dropsStillImageTransform: Bool = false
@@ -50,6 +52,21 @@ public struct VideoTranscoder {
         guard duration.isNumeric, duration.seconds > 0 else {
             throw VideoTranscodeError.unreadable(localized("The original has no duration."))
         }
+        let resolvedTrim: TrimRange?
+        if let trimRange {
+            guard let resolved = trimRange.resolved(forTotalDuration: duration.seconds) else {
+                throw VideoTranscodeError.unreadable(
+                    localized("Choose a trim range that keeps at least 0.5 seconds and removes something.")
+                )
+            }
+            resolvedTrim = resolved
+        } else {
+            resolvedTrim = nil
+        }
+        let trimStartTime = CMTime(seconds: resolvedTrim?.start ?? 0, preferredTimescale: 600)
+        let trimDurationTime = CMTime(
+            seconds: resolvedTrim?.duration ?? duration.seconds, preferredTimescale: 600
+        )
         let naturalSize = try await videoTrack.load(.naturalSize)
         let transform = try await videoTrack.load(.preferredTransform)
         let nominalFPS = try await videoTrack.load(.nominalFrameRate)
@@ -188,7 +205,14 @@ public struct VideoTranscoder {
         guard writer.startWriting() else {
             throw VideoTranscodeError.encodeFailed(writer.error?.localizedDescription ?? localized("The encoder couldn't start."))
         }
-        writer.startSession(atSourceTime: .zero)
+        // The reader only yields samples inside the trim window; starting the
+        // session at the window's start keeps them at time zero in the copy.
+        if resolvedTrim != nil {
+            reader.timeRange = CMTimeRange(start: trimStartTime, duration: trimDurationTime)
+            writer.startSession(atSourceTime: trimStartTime)
+        } else {
+            writer.startSession(atSourceTime: .zero)
+        }
         guard reader.startReading() else {
             writer.cancelWriting()
             throw VideoTranscodeError.encodeFailed(reader.error?.localizedDescription ?? localized("The original couldn't be read."))

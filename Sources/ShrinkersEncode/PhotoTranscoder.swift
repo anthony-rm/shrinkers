@@ -114,14 +114,19 @@ public struct ShrinkersMediaConverter: MediaCompressing {
         preset: Preset,
         overrides: EncodingOverrides,
         photoFormat: PhotoOutputFormat,
+        trimRange: TrimRange?,
         outputURL: URL
     ) async throws {
         switch asset.kind {
         case .video:
             try await VideoTranscoder().transcode(
-                source: original.url, preset: preset, overrides: overrides, to: outputURL
+                source: original.url, preset: preset, overrides: overrides,
+                to: outputURL, trimRange: trimRange
             )
         case .photo:
+            guard trimRange == nil else {
+                throw ReplacementError.compressFailed(localized("Only videos can be trimmed."))
+            }
             let sourceType = original.uniformTypeIdentifier ?? asset.uniformTypeIdentifier
             try PhotoTranscoder().transcode(
                 source: original.url,

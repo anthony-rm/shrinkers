@@ -26,11 +26,14 @@ public enum SavingsEstimator {
 
     /// Estimated size of the compressed copy, or nil when the scan lacks the
     /// facts to estimate it (Live Photo, unknown duration, no pixel size).
+    /// A trim range scales the projection by the kept share of the timeline.
     public static func projectedByteSize(
         for asset: AssetSnapshot,
         preset: Preset,
-        overrides: EncodingOverrides = .none
+        overrides: EncodingOverrides = .none,
+        trimRange: TrimRange? = nil
     ) -> Int64? {
+        let fullProjection: Int64?
         switch asset.kind {
         case .livePhoto:
             return nil
@@ -44,7 +47,7 @@ public enum SavingsEstimator {
             let bitsPerPixel = overrides.resolvedVideoBitsPerPixel(for: preset)
             let videoBitsPerSecond = pixels * assumedFramesPerSecond * bitsPerPixel
             let totalBits = (videoBitsPerSecond + Double(overrides.resolvedAudioBitrate())) * asset.duration
-            return Int64((totalBits / 8).rounded())
+            fullProjection = Int64((totalBits / 8).rounded())
         case .photo:
             guard asset.pixelCount > 0 else { return nil }
             let output = PhotoDownscale.displayTarget(
@@ -53,19 +56,29 @@ public enum SavingsEstimator {
             )
             let pixels = output.map { Double($0.width) * Double($0.height) } ?? Double(asset.pixelCount)
             let bitsPerPixel = overrides.resolvedPhotoBitsPerPixel(for: preset)
-            return Int64((pixels * bitsPerPixel / 8).rounded())
+            fullProjection = Int64((pixels * bitsPerPixel / 8).rounded())
         }
+        guard let full = fullProjection else { return nil }
+        guard let trimRange, let range = trimRange.resolved(forTotalDuration: asset.duration) else {
+            return full
+        }
+        return Int64((Double(full) * (range.duration / asset.duration)).rounded())
     }
 
     /// Estimated bytes saved, 0 when the original is already at or below the
-    /// projected size, nil when source size or projection is unknown.
+    /// projected size, nil when source size or projection is unknown. With a
+    /// trim range the source side is the full original, so trimming always
+    /// saves the removed timeline too.
     public static func estimatedSavings(
         for asset: AssetSnapshot,
         preset: Preset,
-        overrides: EncodingOverrides = .none
+        overrides: EncodingOverrides = .none,
+        trimRange: TrimRange? = nil
     ) -> Int64? {
         guard let source = asset.knownByteSize,
-              let projected = projectedByteSize(for: asset, preset: preset, overrides: overrides) else {
+              let projected = projectedByteSize(
+                  for: asset, preset: preset, overrides: overrides, trimRange: trimRange
+              ) else {
             return nil
         }
         return max(0, source - projected)

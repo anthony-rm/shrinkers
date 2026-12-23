@@ -69,12 +69,14 @@ public protocol OriginalExporting: Sendable {
 public protocol MediaCompressing: Sendable {
     /// Encode `original` into `outputURL`. The converter decides codec,
     /// bitrate and quality; Core decides the destination and extension.
+    /// `trimRange` (videos only) keeps just that slice of the timeline.
     func compress(
         original: ExportedOriginal,
         asset: AssetSnapshot,
         preset: Preset,
         overrides: EncodingOverrides,
         photoFormat: PhotoOutputFormat,
+        trimRange: TrimRange?,
         outputURL: URL
     ) async throws
 
@@ -94,6 +96,21 @@ public protocol MediaCompressing: Sendable {
 }
 
 public extension MediaCompressing {
+    /// Pre-trim call shape; keeps existing callers and test doubles working.
+    func compress(
+        original: ExportedOriginal,
+        asset: AssetSnapshot,
+        preset: Preset,
+        overrides: EncodingOverrides,
+        photoFormat: PhotoOutputFormat,
+        outputURL: URL
+    ) async throws {
+        try await compress(
+            original: original, asset: asset, preset: preset, overrides: overrides,
+            photoFormat: photoFormat, trimRange: nil, outputURL: outputURL
+        )
+    }
+
     func compressLivePhoto(
         original: ExportedOriginal,
         asset: AssetSnapshot,
@@ -129,6 +146,17 @@ public protocol CopyVerifying: Sendable {
         photoDownscalesTo12MP: Bool
     ) async -> VerificationReport
 
+    /// Both dimension opt-ins plus a trimmed video's expected duration
+    /// (nil keeps the original's duration requirement).
+    func verify(
+        original: ExportedOriginal,
+        copyURL: URL,
+        kind: MediaKind,
+        downscales4KTo1080p: Bool,
+        photoDownscalesTo12MP: Bool,
+        expectedDuration: TimeInterval?
+    ) async -> VerificationReport
+
     /// Verify a Live Photo output: still (against the original still or a
     /// selected motion frame) and, when motion is kept, the paired video.
     func verifyLivePhoto(
@@ -159,6 +187,21 @@ public extension CopyVerifying {
         await verify(
             original: original, copyURL: copyURL, kind: kind,
             downscales4KTo1080p: downscales4KTo1080p
+        )
+    }
+
+    func verify(
+        original: ExportedOriginal,
+        copyURL: URL,
+        kind: MediaKind,
+        downscales4KTo1080p: Bool,
+        photoDownscalesTo12MP: Bool,
+        expectedDuration: TimeInterval?
+    ) async -> VerificationReport {
+        await verify(
+            original: original, copyURL: copyURL, kind: kind,
+            downscales4KTo1080p: downscales4KTo1080p,
+            photoDownscalesTo12MP: photoDownscalesTo12MP
         )
     }
 
@@ -282,7 +325,8 @@ private struct UnavailableExporter: OriginalExporting {
 
 private struct UnavailableCompressor: MediaCompressing {
     func compress(original: ExportedOriginal, asset: AssetSnapshot, preset: Preset,
-                  overrides: EncodingOverrides, photoFormat: PhotoOutputFormat, outputURL: URL) async throws {
+                  overrides: EncodingOverrides, photoFormat: PhotoOutputFormat,
+                  trimRange: TrimRange?, outputURL: URL) async throws {
         throw ReplacementError.compressFailed(localized("Compression isn't available in this build."))
     }
 }
@@ -339,6 +383,9 @@ public struct PreparedItem: Codable, Equatable, Sendable, Identifiable {
     public let livePhotoAction: LivePhotoAction?
     public let livePhotoStillFrameTime: TimeInterval?
     public let copyMotionURL: URL?
+    /// Set when this copy was trimmed from the original video; persisted
+    /// runs from before trimming decode it as nil.
+    public let trimRange: TrimRange?
 
     public init(
         id: String,
@@ -358,7 +405,8 @@ public struct PreparedItem: Codable, Equatable, Sendable, Identifiable {
         outputKind: MediaKind? = nil,
         livePhotoAction: LivePhotoAction? = nil,
         livePhotoStillFrameTime: TimeInterval? = nil,
-        copyMotionURL: URL? = nil
+        copyMotionURL: URL? = nil,
+        trimRange: TrimRange? = nil
     ) {
         self.id = id
         self.asset = asset
@@ -378,6 +426,7 @@ public struct PreparedItem: Codable, Equatable, Sendable, Identifiable {
         self.livePhotoAction = livePhotoAction
         self.livePhotoStillFrameTime = livePhotoStillFrameTime
         self.copyMotionURL = copyMotionURL
+        self.trimRange = trimRange
     }
 
     public var resolvedOutputKind: MediaKind {
@@ -483,6 +532,7 @@ public struct PreparedDraft: Sendable {
     public let copyMotionURL: URL?
     public let downscales4KTo1080p: Bool
     public let photoDownscalesTo12MP: Bool
+    public let trimRange: TrimRange?
 }
 
 public enum DraftOutcome: Sendable {
@@ -514,12 +564,13 @@ public struct ReplacementPipeline: Sendable {
         photoFormat: PhotoOutputFormat,
         estimatedSavingsBytes: Int64,
         stagingDirectory: URL,
-        livePhotoPlan: LivePhotoPlan? = nil
+        livePhotoPlan: LivePhotoPlan? = nil,
+        trimRange: TrimRange? = nil
     ) async -> PrepareOutcome {
         switch await prepareDraft(
             asset: asset, preset: preset, overrides: overrides, photoFormat: photoFormat,
             estimatedSavingsBytes: estimatedSavingsBytes, stagingDirectory: stagingDirectory,
-            livePhotoPlan: livePhotoPlan
+            livePhotoPlan: livePhotoPlan, trimRange: trimRange
         ) {
         case .kept(let result):
             return .kept(result)
@@ -535,7 +586,8 @@ public struct ReplacementPipeline: Sendable {
         photoFormat: PhotoOutputFormat,
         estimatedSavingsBytes: Int64,
         stagingDirectory: URL,
-        livePhotoPlan: LivePhotoPlan? = nil
+        livePhotoPlan: LivePhotoPlan? = nil,
+        trimRange: TrimRange? = nil
     ) async -> DraftOutcome {
         let itemDirectory = stagingDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         do {
@@ -546,6 +598,29 @@ public struct ReplacementPipeline: Sendable {
                 sourceBytes: asset.knownByteSize ?? 0,
                 reason: localized("Couldn't prepare a staging folder.")
             ))
+        }
+
+        let resolvedTrimRange: TrimRange?
+        if let trimRange {
+            guard asset.kind == .video, livePhotoPlan == nil else {
+                Self.cleanup(itemDirectory)
+                return .kept(recordKept(
+                    asset: asset, preset: preset, estimatedSavingsBytes: estimatedSavingsBytes,
+                    sourceBytes: asset.knownByteSize ?? 0,
+                    reason: localized("Only videos can be trimmed.")
+                ))
+            }
+            guard let resolved = trimRange.resolved(forTotalDuration: asset.duration) else {
+                Self.cleanup(itemDirectory)
+                return .kept(recordKept(
+                    asset: asset, preset: preset, estimatedSavingsBytes: estimatedSavingsBytes,
+                    sourceBytes: asset.knownByteSize ?? 0,
+                    reason: localized("Choose a trim range that keeps at least 0.5 seconds and removes something.")
+                ))
+            }
+            resolvedTrimRange = resolved
+        } else {
+            resolvedTrimRange = nil
         }
 
         if asset.kind == .livePhoto && livePhotoPlan == nil {
@@ -623,7 +698,7 @@ public struct ReplacementPipeline: Sendable {
             } else {
                 try await services.compressor.compress(
                     original: exported, asset: asset, preset: preset, overrides: overrides,
-                    photoFormat: photoFormat, outputURL: outputURL
+                    photoFormat: photoFormat, trimRange: resolvedTrimRange, outputURL: outputURL
                 )
             }
         } catch {
@@ -654,7 +729,8 @@ public struct ReplacementPipeline: Sendable {
             downscales4KTo1080p: outputKind == .video
                 && overrides.resolvedDownscale4KTo1080p(for: preset),
             photoDownscalesTo12MP: outputKind == .photo
-                && overrides.resolvedDownscalePhotos(for: preset)
+                && overrides.resolvedDownscalePhotos(for: preset),
+            trimRange: resolvedTrimRange
         ))
     }
 
@@ -670,7 +746,8 @@ public struct ReplacementPipeline: Sendable {
             verification = await services.verifier.verify(
                 original: draft.original, copyURL: draft.copyURL, kind: draft.asset.kind,
                 downscales4KTo1080p: draft.downscales4KTo1080p,
-                photoDownscalesTo12MP: draft.photoDownscalesTo12MP
+                photoDownscalesTo12MP: draft.photoDownscalesTo12MP,
+                expectedDuration: draft.trimRange?.duration
             )
         }
         guard verification.passed else {
@@ -701,7 +778,8 @@ public struct ReplacementPipeline: Sendable {
             outputKind: draft.outputKind,
             livePhotoAction: draft.livePhotoAction,
             livePhotoStillFrameTime: draft.livePhotoStillFrameTime,
-            copyMotionURL: draft.copyMotionURL
+            copyMotionURL: draft.copyMotionURL,
+            trimRange: draft.trimRange
         ))
     }
 

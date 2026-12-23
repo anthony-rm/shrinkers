@@ -491,7 +491,8 @@ private struct DemoExporter: OriginalExporting {
 private struct DemoCompressor: MediaCompressing {
     func compress(
         original: ExportedOriginal, asset: AssetSnapshot, preset: Preset,
-        overrides: EncodingOverrides, photoFormat: PhotoOutputFormat, outputURL: URL
+        overrides: EncodingOverrides, photoFormat: PhotoOutputFormat,
+        trimRange: TrimRange?, outputURL: URL
     ) async throws {
         try? await Task.sleep(nanoseconds: 180_000_000)
         guard asset.kind != .livePhoto else {
@@ -499,7 +500,7 @@ private struct DemoCompressor: MediaCompressing {
         }
         try await ShrinkersMediaConverter().compress(
             original: original, asset: asset, preset: preset, overrides: overrides,
-            photoFormat: photoFormat, outputURL: outputURL
+            photoFormat: photoFormat, trimRange: trimRange, outputURL: outputURL
         )
     }
 
@@ -541,13 +542,26 @@ private struct DemoVerifier: CopyVerifying {
         original: ExportedOriginal, copyURL: URL, kind: MediaKind,
         downscales4KTo1080p: Bool, photoDownscalesTo12MP: Bool
     ) async -> VerificationReport {
+        await verify(
+            original: original, copyURL: copyURL, kind: kind,
+            downscales4KTo1080p: downscales4KTo1080p, photoDownscalesTo12MP: photoDownscalesTo12MP,
+            expectedDuration: nil
+        )
+    }
+
+    func verify(
+        original: ExportedOriginal, copyURL: URL, kind: MediaKind,
+        downscales4KTo1080p: Bool, photoDownscalesTo12MP: Bool, expectedDuration: TimeInterval?
+    ) async -> VerificationReport {
         let source = max(2, original.byteSize)
         let copyBytes = max(1, min(source - 1, source * 3 / 25))
         let recorded = DemoAssetFacts.facts(for: original.url)
         let isVideo = kind == .video
         let width = recorded?.width ?? (isVideo ? 3840 : 4032)
         let height = recorded?.height ?? (isVideo ? 2160 : 3024)
-        let duration: TimeInterval = isVideo ? (recorded?.duration ?? 60) : 0
+        let duration: TimeInterval = isVideo
+            ? (expectedDuration ?? recorded?.duration ?? 60)
+            : 0
         let expected: PixelDimensions?
         if isVideo {
             expected = VideoDownscale.displayTarget(
@@ -561,7 +575,8 @@ private struct DemoVerifier: CopyVerifying {
             expected = nil
         }
         let originalFacts = MediaFacts(
-            duration: duration, pixelWidth: width, pixelHeight: height,
+            duration: isVideo ? (recorded?.duration ?? 60) : 0,
+            pixelWidth: width, pixelHeight: height,
             byteSize: source, hasAudio: false
         )
         let copyFacts = MediaFacts(
@@ -572,7 +587,7 @@ private struct DemoVerifier: CopyVerifying {
         )
         let failures = VerificationRules.failures(
             kind: kind, original: originalFacts, copy: copyFacts,
-            expectedDimensions: expected
+            expectedDimensions: expected, expectedDuration: expectedDuration
         )
         return VerificationReport(failures: failures, original: originalFacts, copy: copyFacts)
     }
