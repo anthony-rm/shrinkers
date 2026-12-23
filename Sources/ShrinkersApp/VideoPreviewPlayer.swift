@@ -198,23 +198,27 @@ struct VideoPreviewCanvas: NSViewRepresentable {
     }
 }
 
-/// Full preview video with persistent bottom transport controls.
+/// Full preview video with persistent bottom transport controls. Pass
+/// `externalController` when the owner needs to seek the frame itself.
 struct VideoPreviewPlayer: View {
     let source: VideoPreviewSource
     let identity: String
     var autoPlay: Bool = true
+    var externalController: VideoPreviewController?
     @StateObject private var controller = VideoPreviewController()
+
+    private var activeController: VideoPreviewController { externalController ?? controller }
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
             VideoPreviewCanvas(
-                source: source, identity: identity, autoPlay: autoPlay, controller: controller
+                source: source, identity: identity, autoPlay: autoPlay, controller: activeController
             )
-            VideoPreviewTransport(controller: controller)
+            VideoPreviewTransport(controller: activeController)
                 .padding(12)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onDisappear { controller.detach() }
+        .onDisappear { activeController.detach() }
     }
 }
 

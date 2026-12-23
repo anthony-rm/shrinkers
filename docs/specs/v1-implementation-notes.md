@@ -794,7 +794,8 @@ decode as nil); verification receives `expectedDuration` through the 6-arg
 `CopyVerifying.verify` and `VerificationRules.failures`, so duration is checked
 against the chosen slice rather than the full original. Photos and Live Photos
 with a range are kept with a reason before any encode. The focused stage shows
-the trim sheet (`VideoTrimSheet`, custom two-handle bar), then plays the
+the trim sheet (`VideoTrimSheet`, custom two-handle bar whose handle drags
+pause the preview and seek it to the boundary frame), then plays the
 trimmed copy directly instead of the before/after sync comparison; Replace and
 Undo are the normal focused paths. Trimming is not offered in bulk selection.
 

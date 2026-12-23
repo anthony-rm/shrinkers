@@ -140,8 +140,10 @@ replace the oversized originals — only after you've seen the result.
   when supported. Edited items require explicit confirmation before the queue
   starts.
 - **Trim videos in place.** Focus a regular video in the main stage and press
-  **Trim…** to drag start and end handles over the timeline; the sheet shows
-  the selected runtime and an estimated copy size. **Trim & Compress** encodes
+  **Trim…** to drag start and end handles over the timeline; dragging a handle
+  pauses the preview on that boundary frame (first kept frame for the start
+  handle, last kept frame for the end handle), and the sheet shows the
+  selected runtime and an estimated copy size. **Trim & Compress** encodes
   only that range at the current preset and verifies the copy against the
   trimmed duration, then shows the trimmed copy with its facts; **Replace
   Original** moves the full original to Recently Deleted and Undo restores

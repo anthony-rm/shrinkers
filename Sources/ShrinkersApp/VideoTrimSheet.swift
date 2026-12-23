@@ -13,6 +13,11 @@ final class TrimSelection: ObservableObject {
     @Published var endFraction: Double = 1
 }
 
+private enum TrimEdge {
+    case start
+    case end
+}
+
 /// Pick a shorter range of a regular video. The chosen range is encoded into
 /// a verified copy next; the original stays untouched until Replace Original.
 struct VideoTrimSheet: View {
@@ -23,8 +28,23 @@ struct VideoTrimSheet: View {
     let onTrim: (TrimRange) -> Void
 
     @StateObject private var selection = TrimSelection()
+    @StateObject private var previewController = VideoPreviewController()
 
     private var totalDuration: TimeInterval { max(0, asset.duration) }
+
+    /// While a handle moves, the preview pauses on the boundary frame:
+    /// the first kept frame for the start handle, the last kept frame for the
+    /// end handle.
+    private func showFrame(at fraction: Double, edge: TrimEdge) {
+        previewController.pause()
+        let timeline = previewController.duration > 0 ? previewController.duration : totalDuration
+        guard timeline > 0 else { return }
+        let seconds = fraction * timeline
+        let boundary = edge == .start
+            ? seconds
+            : max(selection.startFraction * timeline, seconds - 0.04)
+        previewController.seek(to: min(max(0, boundary), max(timeline - 0.01, 0)))
+    }
 
     private var resolvedRange: TrimRange? {
         TrimRange(
@@ -68,7 +88,8 @@ struct VideoTrimSheet: View {
                 VideoPreviewPlayer(
                     source: source,
                     identity: "trim|\(asset.localIdentifier)",
-                    autoPlay: false
+                    autoPlay: false,
+                    externalController: previewController
                 )
                 .clipShape(RoundedRectangle(cornerRadius: 12))
             }
@@ -77,7 +98,8 @@ struct VideoTrimSheet: View {
             TrimRangeBar(
                 start: $selection.startFraction,
                 end: $selection.endFraction,
-                minimumSpan: minimumSpan
+                minimumSpan: minimumSpan,
+                onScrub: showFrame
             )
 
             HStack {
@@ -116,6 +138,7 @@ private struct TrimRangeBar: View {
     @Binding var start: Double
     @Binding var end: Double
     let minimumSpan: Double
+    let onScrub: (Double, TrimEdge) -> Void
 
     private let handleWidth: CGFloat = 14
 
@@ -135,10 +158,14 @@ private struct TrimRangeBar: View {
                     .frame(width: max(0, endX - startX), height: 6)
                     .offset(x: startX)
                 TrimBarHandle(x: startX, handleWidth: handleWidth, usable: usable) { fraction in
-                    start = min(max(fraction, 0), end - minimumSpan)
+                    let next = min(max(fraction, 0), end - minimumSpan)
+                    start = next
+                    onScrub(next, .start)
                 }
                 TrimBarHandle(x: endX, handleWidth: handleWidth, usable: usable) { fraction in
-                    end = min(max(fraction, start + minimumSpan), 1)
+                    let next = min(max(fraction, start + minimumSpan), 1)
+                    end = next
+                    onScrub(next, .end)
                 }
             }
             .frame(height: 30)
