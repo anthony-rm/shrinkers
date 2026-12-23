@@ -1,5 +1,4 @@
 import AppKit
-import AVKit
 import ShrinkersCore
 import SwiftUI
 
@@ -376,34 +375,4 @@ final class ZoomCanvasView: NSView {
     }
 }
 
-struct VideoPreviewView: NSViewRepresentable {
-    let url: URL
-    /// Preview stage turns this on so selecting a video starts it immediately;
-    /// the side-by-side original/compressed panes leave playback manual.
-    var autoPlay: Bool = false
 
-    func makeNSView(context: Context) -> AVPlayerView {
-        let view = AVPlayerView()
-        view.controlsStyle = .inline
-        view.showsFullScreenToggleButton = true
-        let player = AVPlayer(url: url)
-        view.player = player
-        if autoPlay { player.play() }
-        return view
-    }
-
-    func updateNSView(_ nsView: AVPlayerView, context: Context) {
-        let current = (nsView.player?.currentItem?.asset as? AVURLAsset)?.url
-        if current != url {
-            nsView.player?.pause()
-            let player = AVPlayer(url: url)
-            nsView.player = player
-            if autoPlay { player.play() }
-        }
-    }
-
-    static func dismantleNSView(_ nsView: AVPlayerView, coordinator: ()) {
-        nsView.player?.pause()
-        nsView.player = nil
-    }
-}

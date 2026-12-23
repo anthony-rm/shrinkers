@@ -1,6 +1,5 @@
 import AppKit
 import AVFoundation
-import AVKit
 import ImageIO
 import ShrinkersCore
 import ShrinkersPhotoKit
@@ -117,10 +116,9 @@ struct AssetPreviewStage: View {
                 BeforeAfterComparison(item: prepared, controller: comparison)
                     .transition(.opacity)
             } else if let videoAsset = state.videoAsset {
-                VideoPreviewItemView(asset: videoAsset, identity: cacheKey)
+                VideoPreviewPlayer(source: .asset(videoAsset), identity: cacheKey)
             } else if let localVideoURL = state.localVideoURL {
-                VideoPreviewView(url: localVideoURL, autoPlay: true)
-                    .id(cacheKey)
+                VideoPreviewPlayer(source: .url(localVideoURL), identity: cacheKey, autoPlay: true)
             } else if let image = state.image {
                 ZoomableLoadedImageView(image: image, identity: cacheKey)
             } else if state.isLoading {
@@ -425,48 +423,4 @@ struct ZoomableLoadedImageView: NSViewRepresentable {
     }
 }
 
-/// Plays an AVAsset obtained from PhotoKit without copying it to staging.
-/// Each AVPlayer gets a fresh AVPlayerItem: reusing one item across players
-/// throws ("cannot be associated with more than one instance of AVPlayer"),
-/// which crashed when a comparison was dismissed back to the original video.
-struct VideoPreviewItemView: NSViewRepresentable {
-    let asset: AVAsset
-    let identity: String
 
-    final class Coordinator {
-        var identity: String?
-        var asset: AVAsset?
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeNSView(context: Context) -> AVPlayerView {
-        let view = AVPlayerView()
-        view.controlsStyle = .inline
-        view.showsFullScreenToggleButton = true
-        let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
-        view.player = player
-        player.play()
-        context.coordinator.identity = identity
-        context.coordinator.asset = asset
-        return view
-    }
-
-    func updateNSView(_ nsView: AVPlayerView, context: Context) {
-        let coordinator = context.coordinator
-        guard coordinator.identity != identity || coordinator.asset !== asset else { return }
-        nsView.player?.pause()
-        nsView.player?.replaceCurrentItem(with: nil)
-        let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
-        nsView.player = player
-        player.play()
-        coordinator.identity = identity
-        coordinator.asset = asset
-    }
-
-    static func dismantleNSView(_ nsView: AVPlayerView, coordinator: Coordinator) {
-        nsView.player?.pause()
-        nsView.player?.replaceCurrentItem(with: nil)
-        nsView.player = nil
-    }
-}
