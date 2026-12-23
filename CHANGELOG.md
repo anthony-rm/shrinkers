@@ -1,0 +1,44 @@
+# Changelog
+
+Notable changes to Shrinkers, newest first. Versions are SemVer; every release also has notes on GitHub Releases.
+
+## [Unreleased]
+
+### Added
+
+- **macOS 27 capability gate:** the UI names features this Mac cannot run (Photos replacement before macOS 27), disables them with the reason, and the flow refuses defensively; folder sources are unaffected.
+- **Native PhotoKit captions and keywords** on macOS 27, carried over on replacement.
+- **Optional 12 MP photo downscaling** for the Smallest files preset.
+- **Optional parallel compressions** (1–4 at a time) for batch preparation.
+- **Video trimming** in the focused stage before replacement, with a boundary-frame preview while dragging trim handles; trimming flows through encoding and verification.
+
+### Changed
+
+- CI runs on the Xcode 27 runner.
+
+## [0.2.0] - 2026-12-23
+
+### Added
+
+- **High quality by default:** the app starts on the High quality preset and keeps each photo's original format (HEIC stays HEIC, JPEG stays JPEG).
+- **Higher-quality video overrides:** the custom Video bitrate slider now goes up to 0.12 bits/px/frame for larger, higher-quality copies.
+- **Legacy media support:** old AVI clips with low-rate PCM audio (8 kHz stereo, 22.05 kHz mono) encode to HEVC/AAC, and Samsung motion-photo/panorama JPEGs carrying SEFT trailers are accepted.
+- **Stable preview controls:** the report preview's video control bar is a persistent transport bar that stays visible while scrubbing.
+- **Faster incremental rescans:** cached items no longer look changed because of JSON date-precision drift.
+
+## [0.1.0] - 2026-12-22
+
+### Added
+
+- **Read-only scan** of a Photos library (PhotoKit, hidden items included) or a plain folder; the last scan is cached and rescans read only new or modified items.
+- **Three presets** — High quality, Balanced, Smallest files — with estimated savings by Videos, Photos and Live Photos; original dimensions by default, opt-in 4K → 1080p for Smallest files.
+- **Preview before anything changes:** verified copy encoded into staging, before/after comparison with draggable wipe, zoom/100% and Difference view for photos.
+- **Live Photos on your terms:** Convert to Still or Compress Live Photo while keeping it a Live Photo.
+- **Batch compress, then review** the queue item by item with keyboard navigation and full-screen preview.
+- **Fail-closed verification:** the copy must exist, be strictly smaller, decode fully, keep expected dimensions, duration within 0.25 s and audio presence.
+- **Safe replacement:** metadata carried over and read back; original live-rechecked; copy confirmed synced on iCloud Photos (macOS 27+); Photos moves the original to Recently Deleted. Edited items require explicit disclosure.
+- **History and undo:** every replacement is logged with sizes and saved space; undo while the original backup is kept (30 days, up to 5 GB).
+- **Delete unwanted items** to Recently Deleted (Photos) or Trash (folders), with freed space stated in the confirmation.
+- **Power-user controls:** codec HEVC/H.264, custom bits per pixel per frame, keyframe interval, audio bitrate, photo quality, replace-without-preview.
+- **Native and private:** SwiftUI, light/dark mode, keyboard flow, VoiceOver, six languages; no accounts, telemetry or network code.
+- MIT licensed.

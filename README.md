@@ -9,6 +9,8 @@ copy next to the original, checks everything before anything is removed, and
 lets Apple Photos move the originals to Recently Deleted. Nothing is uploaded
 anywhere.
 
+Part of [Lightfast](https://github.com/anthony-rm/lightfast) — [Keepers](https://github.com/anthony-rm/keepers) · Shrinkers · Glimmers (soon).
+
 [![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-blue)
 ![Swift 5.9](https://img.shields.io/badge/Swift-5.9-orange)
@@ -27,7 +29,7 @@ implementation decisions:
 Interface languages: English, French, German, Spanish, Japanese and Simplified
 Chinese.
 
-## Why
+## Why Shrinkers?
 
 iPhones record video at a bitrate the picture doesn't need, so iCloud fills up
 with files far larger than they have to be. The usual answers are paying for
@@ -224,9 +226,9 @@ Shrinkers is free and open source, and the downloadable build is **not notarized
 ### Homebrew (tap)
 
 ```bash
-brew tap anthony-rm/shrinkers
-brew trust --cask anthony-rm/shrinkers/shrinkers
-brew install --cask anthony-rm/shrinkers/shrinkers
+brew tap anthony-rm/lightfast
+brew trust --cask anthony-rm/lightfast/shrinkers
+brew install --cask anthony-rm/lightfast/shrinkers
 ```
 
 `brew trust` is Homebrew 7's trust step for third-party taps; on older Homebrew that doesn't have the command, skip it. `brew upgrade --cask shrinkers` (or `brew upgrade`) picks up new releases. The same first-launch Gatekeeper warning applies — the cask prints the Open Anyway step (or the `xattr` alternative) when it finishes installing.
@@ -262,6 +264,8 @@ dist/Shrinkers.app/Contents/MacOS/Shrinkers --demo-preview
 ```
 
 The test suite runs with Swift Testing on the Command Line Tools (186 tests, 34 suites) and covers scan reports and savings estimates, presets and encoding overrides, selection rules, scan cache and progress, the fail-closed replacement pipeline, metadata verification, verification rules, video trimming, Live Photo flows, focused preview and undo, preview navigation, bulk selection and deletion, the encode pipeline, photo and video downscaling, parallel compressions, machine capability gating, folder sources, and the read-only Photos database facts and metadata. CI runs the same verify script and builds the app on the `xcode-27` runner.
+
+Releases follow [docs/RELEASING.md](docs/RELEASING.md): bump both version strings in `scripts/build_swift_app.sh`, add notes under `docs/releases/`, then run `./scripts/release.sh X.Y.Z` (or `--dry-run` to preview). It tags, publishes the GitHub release, and updates the Lightfast Homebrew tap.
 
 ## How it's built
 
