@@ -444,7 +444,10 @@ struct ShrinkersDesktopApp: App {
             _model = StateObject(wrappedValue: DemoMode.makeDemoFlow())
         } else {
             let adapter = PhotoKitLibraryAdapter()
-            let photos = PhotoKitReplacementService()
+            let capabilities = MachineCapabilities.current
+            let photos = PhotoKitReplacementService(
+                nativeMetadataAvailable: capabilities.nativePhotoMetadataAvailable
+            )
             let backupStore = UndoBackupStore()
             backupStore.prune()
             let services = ReplacementServices(
@@ -465,7 +468,7 @@ struct ShrinkersDesktopApp: App {
                 sessionStore: ReviewSessionStore(),
                 settingsStore: CompressionSettingsStore(),
                 preparedRunStore: PreparedRunStore(),
-                capabilities: .current,
+                capabilities: capabilities,
                 tokens: adapter,
                 scanCache: ScanCacheStore.defaultStore()
             )

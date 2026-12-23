@@ -18,11 +18,13 @@ public final class PhotoKitReplacementService: ItemMetadataProviding, PhotosRepl
     private let cloudConfirmationTimeout: TimeInterval
     private let cloudPollIntervalNanoseconds: UInt64
     private let syncedLookupAvailable: Bool
+    private let nativeMetadataAvailable: Bool
 
     public init(
         scripting: any PhotosScripting = PhotosAppleScriptBridge(),
         cloudConfirmationTimeout: TimeInterval = 120,
-        cloudPollIntervalNanoseconds: UInt64 = 1_000_000_000
+        cloudPollIntervalNanoseconds: UInt64 = 1_000_000_000,
+        nativeMetadataAvailable: Bool = PhotoKitReplacementService.systemNativeMetadataAvailable
     ) {
         self.scripting = scripting
         self.cloudConfirmationTimeout = cloudConfirmationTimeout
@@ -30,6 +32,19 @@ public final class PhotoKitReplacementService: ItemMetadataProviding, PhotosRepl
         self.syncedLookupAvailable = PHPhotoLibrary.shared().responds(
             to: NSSelectorFromString("localIdentifierMappingsForSyncedCloudIdentifiers:")
         )
+        self.nativeMetadataAvailable = nativeMetadataAvailable && Self.hasNativeMetadataAPI
+    }
+
+    /// PhotoKit exposes caption and keywords natively on macOS 27+; on older
+    /// systems (or a build with an older SDK) Photos automation still carries
+    /// them.
+    public static var systemNativeMetadataAvailable: Bool {
+        ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
+    }
+
+    private static var hasNativeMetadataAPI: Bool {
+        if #available(macOS 27.0, *) { return true }
+        return false
     }
 
     // MARK: - ItemMetadataProviding
@@ -39,16 +54,10 @@ public final class PhotoKitReplacementService: ItemMetadataProviding, PhotosRepl
             throw ReplacementError.metadataUnreadable(localized("The original is no longer in Photos."))
         }
         let scriptMetadata: PhotosScriptMetadata
-        if let database = PhotosDatabaseMetadataReader.scriptMetadata(
-            forIdentifiers: [asset.localIdentifier]
-        )[PhotosDatabaseFactsReader.bareUUID(asset.localIdentifier)] {
-            scriptMetadata = database
-        } else {
-            do {
-                scriptMetadata = try await scripting.readMetadata(identifier: asset.localIdentifier)
-            } catch {
-                throw ReplacementError.metadataUnreadable(Self.describe(error))
-            }
+        do {
+            scriptMetadata = try await readScriptMetadata(identifier: asset.localIdentifier, phAsset: phAsset)
+        } catch {
+            throw ReplacementError.metadataUnreadable(Self.describe(error))
         }
         let albums = Self.userAlbums(containing: phAsset).map {
             AlbumMembership(id: $0.localIdentifier, title: $0.localizedTitle ?? "")
@@ -94,18 +103,20 @@ public final class PhotoKitReplacementService: ItemMetadataProviding, PhotosRepl
                 let shortID = UUID().uuidString.prefix(8)
                 if context.kind == .livePhoto, let motionURL = context.copyPairedVideoURL {
                     let stillOptions = PHAssetResourceCreationOptions()
-                    stillOptions.uniformTypeIdentifier = context.copyTypeIdentifier
+                    Self.setType(context.copyTypeIdentifier, on: stillOptions)
                     stillOptions.originalFilename = "Shrinkers-\(shortID).\(context.copyURL.pathExtension)"
                     request.addResource(with: .photo, fileURL: context.copyURL, options: stillOptions)
                     let motionOptions = PHAssetResourceCreationOptions()
-                    motionOptions.uniformTypeIdentifier =
-                        context.copyPairedVideoTypeIdentifier ?? "com.apple.quicktime-movie"
+                    Self.setType(
+                        context.copyPairedVideoTypeIdentifier ?? "com.apple.quicktime-movie",
+                        on: motionOptions
+                    )
                     motionOptions.originalFilename = "Shrinkers-\(shortID)-motion.\(motionURL.pathExtension)"
                     request.addResource(with: .pairedVideo, fileURL: motionURL, options: motionOptions)
                 } else {
                     let resourceType: PHAssetResourceType = context.kind == .video ? .video : .photo
                     let options = PHAssetResourceCreationOptions()
-                    options.uniformTypeIdentifier = context.copyTypeIdentifier
+                    Self.setType(context.copyTypeIdentifier, on: options)
                     options.originalFilename = "Shrinkers-\(shortID).\(context.copyURL.pathExtension)"
                     request.addResource(with: resourceType, fileURL: context.copyURL, options: options)
                 }
@@ -115,6 +126,7 @@ public final class PhotoKitReplacementService: ItemMetadataProviding, PhotosRepl
                 }
                 request.isFavorite = context.metadata.isFavorite
                 request.isHidden = context.metadata.isHidden
+                self.applyNativeMetadata(context.metadata, to: request)
                 guard let placeholder = request.placeholderForCreatedAsset else { return }
                 for album in collections {
                     PHAssetCollectionChangeRequest(for: album)?
@@ -138,7 +150,16 @@ public final class PhotoKitReplacementService: ItemMetadataProviding, PhotosRepl
             caption: context.metadata.caption,
             keywords: context.metadata.keywords
         )
-        if !scriptMetadata.isEmpty {
+        // On macOS 27+ the native request already carried caption and
+        // keywords; Photos automation is only needed for a title, and its
+        // script writes every field at once, so keep the full triple there.
+        let needsScripting: Bool
+        if nativeMetadataAvailable {
+            needsScripting = !scriptMetadata.title.isEmpty
+        } else {
+            needsScripting = !scriptMetadata.isEmpty
+        }
+        if needsScripting {
             do {
                 try await scripting.applyMetadata(scriptMetadata, to: newIdentifier)
             } catch {
@@ -156,20 +177,12 @@ public final class PhotoKitReplacementService: ItemMetadataProviding, PhotosRepl
             return [.copyMissing]
         }
         let scriptMetadata: PhotosScriptMetadata
-        if let database = PhotosDatabaseMetadataReader.scriptMetadata(forIdentifiers: [identifier])[
-            PhotosDatabaseFactsReader.bareUUID(identifier)
-        ], database.title == metadata.title,
-           database.caption == metadata.caption,
-           Set(database.keywords) == Set(metadata.keywords) {
-            scriptMetadata = database
-        } else {
-            // The database might lag behind a just-committed creation; confirm
-            // any missing or differing row through Photos automation.
-            do {
-                scriptMetadata = try await scripting.readMetadata(identifier: identifier)
-            } catch {
-                throw ReplacementError.metadataUnreadable(Self.describe(error))
-            }
+        do {
+            scriptMetadata = try await readScriptMetadata(
+                identifier: identifier, phAsset: phAsset, expected: metadata
+            )
+        } catch {
+            throw ReplacementError.metadataUnreadable(Self.describe(error))
         }
         let actual = ItemMetadata(
             creationDate: phAsset.creationDate,
@@ -303,6 +316,64 @@ public final class PhotoKitReplacementService: ItemMetadataProviding, PhotosRepl
     }
 
     // MARK: - Helpers
+
+    /// Title, caption and keywords for an asset. On macOS 27+ caption and
+    /// keywords come from PhotoKit's native metadata; the title (which is not
+    /// a PhotoKit field) comes from the read-only database, or Photos
+    /// automation when the row is missing or, during verification, differs.
+    /// Older systems read all three from the database and fall back to
+    /// automation for a missing or differing row, so a lagging database
+    /// cannot reject a valid copy.
+    private func readScriptMetadata(
+        identifier: String,
+        phAsset: PHAsset,
+        expected: ItemMetadata? = nil
+    ) async throws -> PhotosScriptMetadata {
+        let database = PhotosDatabaseMetadataReader.scriptMetadata(forIdentifiers: [identifier])[
+            PhotosDatabaseFactsReader.bareUUID(identifier)
+        ]
+        if nativeMetadataAvailable {
+            let native = Self.nativeMetadata(for: phAsset)
+            let title: String
+            if let row = database, expected == nil || row.title == expected?.title {
+                title = row.title
+            } else {
+                title = try await scripting.readMetadata(identifier: identifier).title
+            }
+            return PhotosScriptMetadata(title: title, caption: native.caption, keywords: native.keywords)
+        }
+        if let database {
+            guard let expected else { return database }
+            if database.title == expected.title,
+               database.caption == expected.caption,
+               Set(database.keywords) == Set(expected.keywords) {
+                return database
+            }
+        }
+        return try await scripting.readMetadata(identifier: identifier)
+    }
+
+    private static func nativeMetadata(for phAsset: PHAsset) -> PhotosScriptMetadata {
+        guard #available(macOS 27.0, *) else { return PhotosScriptMetadata() }
+        let extended = phAsset.extendedMetadata
+        return PhotosScriptMetadata(caption: extended.caption ?? "", keywords: extended.keywords)
+    }
+
+    private func applyNativeMetadata(_ metadata: ItemMetadata, to request: PHAssetCreationRequest) {
+        guard nativeMetadataAvailable, #available(macOS 27.0, *) else { return }
+        if !metadata.caption.isEmpty { request.caption = metadata.caption }
+        for keyword in metadata.keywords { request.addKeyword(keyword) }
+    }
+
+    /// `contentType` replaced the deprecated UTI string on macOS 26.
+    private static func setType(_ identifier: String?, on options: PHAssetResourceCreationOptions) {
+        guard let identifier, let type = UTType(identifier) else { return }
+        if #available(macOS 26.0, *) {
+            options.contentType = type
+        } else {
+            options.uniformTypeIdentifier = identifier
+        }
+    }
 
     private static func fetchOptions() -> PHFetchOptions {
         let options = PHFetchOptions()
