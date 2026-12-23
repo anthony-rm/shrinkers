@@ -17,7 +17,10 @@ anywhere.
 
 <img src="docs/assets/shrinkers-report.png" width="860" alt="Shrinkers scan report: estimated savings, videos/photos/Live Photos cards, largest items list and preview stage">
 
-Status: v1 feature-complete (early alpha). Product intent:
+Status: early alpha, app version 0.2.0 — the v1 scope is feature-complete.
+Also included: macOS 27 capability warnings, native PhotoKit captions/keywords
+on macOS 27, optional 12 MP photo downscaling and optional parallel
+compressions. Product intent:
 [`docs/intent/shrinkers-intent.md`](docs/intent/shrinkers-intent.md);
 implementation decisions:
 [`docs/specs/v1-implementation-notes.md`](docs/specs/v1-implementation-notes.md).

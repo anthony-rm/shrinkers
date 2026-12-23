@@ -110,7 +110,7 @@ For each compressed item:
 ### 6. Safety and privacy
 
 - All processing local; no accounts, ads, or analytics SDKs.
-- Network: only an opt-out update check (GitHub Releases).
+- Network: none — no uploads, no update check, no telemetry.
 - No direct library writes. Deletions only through Photos.
 
 ## Non-goals for v1

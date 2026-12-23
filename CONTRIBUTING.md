@@ -8,9 +8,9 @@ Thanks for wanting to help. Shrinkers is free, open source, and deliberately car
 2. **Verify before replace, fail-closed.** A replacement is accepted only when the copy exists, is strictly smaller, decodes, keeps the expected dimensions and duration, and preserves audio presence. Any failed check keeps the original.
 3. **Never delete an original whose copy lives only in iCloud.** Confirm the copy is synced first, or keep the original.
 4. **Disclose edited items before replacement.** Removing an edited original also removes the unedited version and Photos' revert ability; the queue must stop for explicit confirmation.
-5. **Run the verifier before opening a PR:** `./scripts/verify_swift.sh` (module boundaries + build + tests). CI runs the same script.
+5. **Run the verifier before opening a PR:** `./scripts/verify_swift.sh` (module boundaries, no-network and localization gates + build + tests). CI runs the same script.
 6. **Module boundaries are real:** `ShrinkersCore` imports only Foundation; only `ShrinkersPhotoKit` may import Photos; only `ShrinkersEncode` may import AVFoundation/ImageIO; `ShrinkersApp` reaches the library through Core's seams. `verify_swift.sh` enforces this.
-7. **No uploads, no accounts, no analytics.** Compression is on-device; network use is limited to the opt-out update check.
+7. **No uploads, no accounts, no analytics, no update check.** Compression is on-device; `verify_swift.sh` fails if network APIs appear in `Sources/`.
 8. **Scan is read-only.** Estimates are labelled as estimates until a file is actually compressed.
 9. **Warn when this Mac can't run a feature.** Use `MachineCapabilities`; surface the reason in the UI and disable the action instead of letting the flow fail at the end.
 
