@@ -221,33 +221,9 @@ public struct VideoTranscoder {
         let queue = DispatchQueue(label: "com.shrinkers.video-transcode")
         let group = DispatchGroup()
 
-        func pump(output: AVAssetReaderOutput, input: AVAssetWriterInput) {
-            group.enter()
-            input.requestMediaDataWhenReady(on: queue) {
-                while input.isReadyForMoreMediaData {
-                    if Task.isCancelled {
-                        input.markAsFinished()
-                        group.leave()
-                        return
-                    }
-                    if let buffer = output.copyNextSampleBuffer() {
-                        if !input.append(buffer) {
-                            input.markAsFinished()
-                            group.leave()
-                            return
-                        }
-                    } else {
-                        input.markAsFinished()
-                        group.leave()
-                        return
-                    }
-                }
-            }
-        }
-
-        pump(output: videoOutput, input: videoInput)
+        SamplePump(output: videoOutput, input: videoInput, group: group).start(on: queue)
         if let audioOutput, let audioInput {
-            pump(output: audioOutput, input: audioInput)
+            SamplePump(output: audioOutput, input: audioInput, group: group).start(on: queue)
         }
         for pipe in metadataPipes {
             group.enter()
@@ -318,7 +294,45 @@ public struct VideoTranscoder {
     }
 }
 
-private struct MetadataPipe {
+// AVFoundation objects are non-Sendable but confined to the serial transcode
+// queue: each pump is created and driven on `queue` and reports via `group`.
+private final class SamplePump: @unchecked Sendable {
+    private let output: AVAssetReaderOutput
+    private let input: AVAssetWriterInput
+    private let group: DispatchGroup
+
+    init(output: AVAssetReaderOutput, input: AVAssetWriterInput, group: DispatchGroup) {
+        self.output = output
+        self.input = input
+        self.group = group
+    }
+
+    func start(on queue: DispatchQueue) {
+        group.enter()
+        input.requestMediaDataWhenReady(on: queue) { [self] in
+            while input.isReadyForMoreMediaData {
+                if Task.isCancelled {
+                    input.markAsFinished()
+                    group.leave()
+                    return
+                }
+                if let buffer = output.copyNextSampleBuffer() {
+                    if !input.append(buffer) {
+                        input.markAsFinished()
+                        group.leave()
+                        return
+                    }
+                } else {
+                    input.markAsFinished()
+                    group.leave()
+                    return
+                }
+            }
+        }
+    }
+}
+
+private struct MetadataPipe: @unchecked Sendable {
     let output: AVAssetReaderTrackOutput
     let input: AVAssetWriterInput
     let readerAdaptor: AVAssetReaderOutputMetadataAdaptor

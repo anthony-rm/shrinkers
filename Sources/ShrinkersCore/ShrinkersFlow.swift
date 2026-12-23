@@ -428,8 +428,9 @@ public final class ShrinkersFlow: ObservableObject {
         tokens: any LibraryChangeTokens,
         cache: ScanCacheStore
     ) {
+        let delay = cacheRevalidationDelayNanoseconds
         Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: cacheRevalidationDelayNanoseconds)
+            try? await Task.sleep(nanoseconds: delay)
             guard let self, generation == self.scanGeneration,
                   self.phase == .report, !self.isRunningQueue,
                   !self.isPreparingFocusedPreview, self.focusedPreview == nil,

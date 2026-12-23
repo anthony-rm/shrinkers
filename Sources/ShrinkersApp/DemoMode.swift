@@ -171,25 +171,26 @@ enum DemoMode {
     private static var previewPhotoURL: URL?
     private static var previewLiveMotionURL: URL?
 
+    private static func withPreviewLock<T>(_ body: () throws -> T) rethrows -> T {
+        previewLock.lock()
+        defer { previewLock.unlock() }
+        return try body()
+    }
+
     /// Synthetic motion clip for the demo Live Photo picker.
     static func liveMotionPreviewFile() async -> URL? {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("ShrinkersDemo/Preview", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appendingPathComponent("preview-live.mov")
-        previewLock.lock()
-        if let previewLiveMotionURL {
-            previewLock.unlock()
-            return previewLiveMotionURL
+        if let cached = withPreviewLock({ previewLiveMotionURL }) {
+            return cached
         }
-        previewLock.unlock()
         if !FileManager.default.fileExists(atPath: url.path) {
             try? await DemoMedia.writeVideo(to: url)
         }
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        previewLock.lock()
-        previewLiveMotionURL = url
-        previewLock.unlock()
+        withPreviewLock { previewLiveMotionURL = url }
         return url
     }
 
@@ -200,31 +201,27 @@ enum DemoMode {
             .appendingPathComponent("ShrinkersDemo/Preview", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         if asset.kind == .video {
-            previewLock.lock()
-            if let task = previewVideoTask {
-                previewLock.unlock()
-                return await task.value
-            }
-            let task = Task<URL?, Never> {
-                let url = directory.appendingPathComponent("preview-video.mov")
-                if !FileManager.default.fileExists(atPath: url.path) {
-                    try? await DemoMedia.writeVideo(to: url)
+            let task: Task<URL?, Never> = withPreviewLock {
+                if let existing = previewVideoTask { return existing }
+                let fresh = Task<URL?, Never> {
+                    let url = directory.appendingPathComponent("preview-video.mov")
+                    if !FileManager.default.fileExists(atPath: url.path) {
+                        try? await DemoMedia.writeVideo(to: url)
+                    }
+                    return FileManager.default.fileExists(atPath: url.path) ? url : nil
                 }
-                return FileManager.default.fileExists(atPath: url.path) ? url : nil
+                previewVideoTask = fresh
+                return fresh
             }
-            previewVideoTask = task
-            previewLock.unlock()
             return await task.value
         }
-        previewLock.lock()
-        defer { previewLock.unlock() }
-        if let previewPhotoURL { return previewPhotoURL }
+        if let cached = withPreviewLock({ previewPhotoURL }) { return cached }
         let url = directory.appendingPathComponent("preview-photo.jpg")
         if !FileManager.default.fileExists(atPath: url.path) {
             try? DemoMedia.writePhoto(to: url)
         }
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        previewPhotoURL = url
+        withPreviewLock { previewPhotoURL = url }
         return url
     }
 }
