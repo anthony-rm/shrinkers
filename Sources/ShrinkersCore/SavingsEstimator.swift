@@ -47,8 +47,13 @@ public enum SavingsEstimator {
             return Int64((totalBits / 8).rounded())
         case .photo:
             guard asset.pixelCount > 0 else { return nil }
+            let output = PhotoDownscale.displayTarget(
+                width: asset.pixelWidth, height: asset.pixelHeight,
+                preset: preset, overrides: overrides
+            )
+            let pixels = output.map { Double($0.width) * Double($0.height) } ?? Double(asset.pixelCount)
             let bitsPerPixel = overrides.resolvedPhotoBitsPerPixel(for: preset)
-            return Int64((Double(asset.pixelCount) * bitsPerPixel / 8).rounded())
+            return Int64((pixels * bitsPerPixel / 8).rounded())
         }
     }
 

@@ -21,9 +21,10 @@ public enum PhotoTranscodeError: Error, LocalizedError, Equatable {
     }
 }
 
-/// Re-encode one photo at its original pixel dimensions, preserving its
-/// metadata (capture date, location, orientation, captions) and choosing the
-/// output type from the user's format preference.
+/// Re-encode one photo at its original pixel dimensions (or at about 12 MP
+/// when the explicit downscale opt-in applies), preserving its metadata
+/// (capture date, location, orientation, captions) and choosing the output
+/// type from the user's format preference.
 public struct PhotoTranscoder {
     public init() {}
 
@@ -33,6 +34,7 @@ public struct PhotoTranscoder {
         format: PhotoOutputFormat,
         preset: Preset,
         overrides: EncodingOverrides = .none,
+        downscalesTo12MP: Bool = false,
         outputURL: URL
     ) throws {
         guard let sourceRef = CGImageSourceCreateWithURL(source as CFURL, nil) else {
@@ -55,6 +57,18 @@ public struct PhotoTranscoder {
         guard let image = CGImageSourceCreateImageAtIndex(sourceRef, 0, nil) else {
             throw PhotoTranscodeError.decodeFailed
         }
+        let outputImage: CGImage
+        if downscalesTo12MP,
+           let target = PhotoDownscale.displayTarget(
+               width: image.width, height: image.height, enabled: true
+           ) {
+            guard let scaled = Self.scaledImage(image, width: target.width, height: target.height) else {
+                throw PhotoTranscodeError.encodeFailed
+            }
+            outputImage = scaled
+        } else {
+            outputImage = image
+        }
         let outputType = format.outputTypeIdentifier(forOriginal: resolvedSourceType)
         guard let destination = CGImageDestinationCreateWithURL(
             outputURL as CFURL, outputType as CFString, 1, nil
@@ -64,11 +78,28 @@ public struct PhotoTranscoder {
 
         var properties = (CGImageSourceCopyPropertiesAtIndex(sourceRef, 0, nil) as? [CFString: Any]) ?? [:]
         properties[kCGImageDestinationLossyCompressionQuality] = EncodingTargets.photoQuality(preset: preset, overrides: overrides)
-        CGImageDestinationAddImage(destination, image, properties as CFDictionary)
+        if outputImage.width != image.width || outputImage.height != image.height {
+            properties[kCGImagePropertyPixelWidth] = outputImage.width
+            properties[kCGImagePropertyPixelHeight] = outputImage.height
+        }
+        CGImageDestinationAddImage(destination, outputImage, properties as CFDictionary)
         guard CGImageDestinationFinalize(destination) else {
             try? FileManager.default.removeItem(at: outputURL)
             throw PhotoTranscodeError.encodeFailed
         }
+    }
+
+    private static func scaledImage(_ image: CGImage, width: Int, height: Int) -> CGImage? {
+        let colorSpace = image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let hasAlpha = ![.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo)
+        let bitmapInfo = (hasAlpha ? CGImageAlphaInfo.premultipliedLast : CGImageAlphaInfo.noneSkipLast).rawValue
+        guard let context = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: colorSpace, bitmapInfo: bitmapInfo
+        ) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return context.makeImage()
     }
 }
 
@@ -98,6 +129,7 @@ public struct ShrinkersMediaConverter: MediaCompressing {
                 format: photoFormat,
                 preset: preset,
                 overrides: overrides,
+                downscalesTo12MP: overrides.resolvedDownscalePhotos(for: preset),
                 outputURL: outputURL
             )
         case .livePhoto:

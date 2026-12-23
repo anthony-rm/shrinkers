@@ -121,6 +121,13 @@ struct CompressionSettingsView: View {
                 display: { String(format: "%.2f", $0) }
             )
 
+            Toggle("Downscale photos to 12 MP", isOn: Binding(
+                get: { model.encodingOverrides.downscalePhotosTo12MP },
+                set: { model.encodingOverrides.downscalePhotosTo12MP = $0 }
+            ))
+            .disabled(model.preset != .max)
+            .help("Smallest files only. Photos above 12 MP are encoded at 12 MP; Live Photos keep their full resolution.")
+
             Spacer(minLength: 4)
             HStack {
                 Button("Reset to Presets") {

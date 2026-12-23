@@ -7,6 +7,7 @@ enum PresetCopy {
     /// actual bitrate scales with pixel count and frame rate.
     static func detail(preset: Preset, overrides: EncodingOverrides) -> String {
         let downscales = overrides.resolvedDownscale4KTo1080p(for: preset)
+        let photoDownscales = overrides.resolvedDownscalePhotos(for: preset)
         let bitrateWidth = downscales ? VideoDownscale.landscapeTarget.width : 3840
         let bitrateHeight = downscales ? VideoDownscale.landscapeTarget.height : 2160
         let bitrate = EncodingTargets.videoBitrate(
@@ -17,8 +18,20 @@ enum PresetCopy {
         let quality = Int((EncodingTargets.photoQuality(preset: preset, overrides: overrides) * 100).rounded())
         let codec = overrides.videoCodec == .hevc ? "HEVC" : "H.264"
         if downscales {
+            if photoDownscales {
+                return localized(
+                    "4K → 1080p · %@ ~%@ Mbps at 1080p · photos 12 MP, %d%% quality",
+                    codec, mbps, quality
+                )
+            }
             return localized(
                 "4K → 1080p · %@ ~%@ Mbps at 1080p · photos %d%% quality",
+                codec, mbps, quality
+            )
+        }
+        if photoDownscales {
+            return localized(
+                "Original resolution · %@ ~%@ Mbps at 4K/30 · photos 12 MP, %d%% quality",
                 codec, mbps, quality
             )
         }

@@ -275,7 +275,8 @@ public struct MediaVerifier: CopyVerifying {
 
     public func verify(original: ExportedOriginal, copyURL: URL, kind: MediaKind) async -> VerificationReport {
         await verify(
-            original: original, copyURL: copyURL, kind: kind, downscales4KTo1080p: false
+            original: original, copyURL: copyURL, kind: kind,
+            downscales4KTo1080p: false, photoDownscalesTo12MP: false
         )
     }
 
@@ -284,6 +285,19 @@ public struct MediaVerifier: CopyVerifying {
         copyURL: URL,
         kind: MediaKind,
         downscales4KTo1080p: Bool
+    ) async -> VerificationReport {
+        await verify(
+            original: original, copyURL: copyURL, kind: kind,
+            downscales4KTo1080p: downscales4KTo1080p, photoDownscalesTo12MP: false
+        )
+    }
+
+    public func verify(
+        original: ExportedOriginal,
+        copyURL: URL,
+        kind: MediaKind,
+        downscales4KTo1080p: Bool,
+        photoDownscalesTo12MP: Bool
     ) async -> VerificationReport {
         guard FileManager.default.fileExists(atPath: copyURL.path) else {
             return VerificationReport(failures: [.copyMissing], original: nil, copy: nil)
@@ -310,7 +324,14 @@ public struct MediaVerifier: CopyVerifying {
             case .photo:
                 let originalFacts = try MediaProbe.photoFacts(at: original.url, byteSize: original.byteSize)
                 let copyFacts = try MediaProbe.photoFacts(at: copyURL)
-                var failures = VerificationRules.failures(kind: .photo, original: originalFacts, copy: copyFacts)
+                let expected = PhotoDownscale.displayTarget(
+                    width: originalFacts.pixelWidth, height: originalFacts.pixelHeight,
+                    enabled: photoDownscalesTo12MP
+                )
+                var failures = VerificationRules.failures(
+                    kind: .photo, original: originalFacts, copy: copyFacts,
+                    expectedDimensions: expected
+                )
 
                 do {
                     try MediaProbe.decodePhotoFully(at: copyURL)

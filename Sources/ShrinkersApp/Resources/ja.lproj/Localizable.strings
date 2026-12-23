@@ -170,8 +170,12 @@
 "Opening your library…" = "ライブラリを開いています…";
 "Original" = "オリジナル";
 "Original resolution · %@ ~%@ Mbps at 4K/30 · photos %d%% quality" = "元の解像度 · %@ 約%@ Mbps（4K/30）· 写真画質 %d%%";
+"Original resolution · %@ ~%@ Mbps at 4K/30 · photos 12 MP, %d%% quality" = "元の解像度 · %@ 約%@ Mbps（4K/30）· 写真 12 MP・画質 %d%%";
 "4K → 1080p · %@ ~%@ Mbps at 1080p · photos %d%% quality" = "4K → 1080p · %@ 約%@ Mbps（1080p）· 写真画質 %d%%";
+"4K → 1080p · %@ ~%@ Mbps at 1080p · photos 12 MP, %d%% quality" = "4K → 1080p · %@ 約%@ Mbps（1080p）· 写真 12 MP・画質 %d%%";
 "Downscale 4K to 1080p" = "4K を 1080p に縮小";
+"Downscale photos to 12 MP" = "写真を 12 MP に縮小";
+"Smallest files only. Photos above 12 MP are encoded at 12 MP; Live Photos keep their full resolution." = "最小ファイルのみ：12 MP を超える写真は 12 MP でエンコードされます。Live Photos は元の解像度のままです。";
 "Smallest files only. Videos 4K and larger are encoded at 1080p; other presets keep the original pixel dimensions." = "最小ファイルのみ：4K 動画は 1080p でエンコードされます。他のプリセットは元の解像度を維持します。";
 "Original restored." = "元の項目を復元しました。";
 "Originals are in Recently Deleted, recoverable for 30 days." = "元の項目は「最近削除した項目」にあり、30日間復元できます。";

@@ -522,13 +522,24 @@ private struct DemoCompressor: MediaCompressing {
 private struct DemoVerifier: CopyVerifying {
     func verify(original: ExportedOriginal, copyURL: URL, kind: MediaKind) async -> VerificationReport {
         await verify(
-            original: original, copyURL: copyURL, kind: kind, downscales4KTo1080p: false
+            original: original, copyURL: copyURL, kind: kind,
+            downscales4KTo1080p: false, photoDownscalesTo12MP: false
         )
     }
 
     func verify(
         original: ExportedOriginal, copyURL: URL, kind: MediaKind,
         downscales4KTo1080p: Bool
+    ) async -> VerificationReport {
+        await verify(
+            original: original, copyURL: copyURL, kind: kind,
+            downscales4KTo1080p: downscales4KTo1080p, photoDownscalesTo12MP: false
+        )
+    }
+
+    func verify(
+        original: ExportedOriginal, copyURL: URL, kind: MediaKind,
+        downscales4KTo1080p: Bool, photoDownscalesTo12MP: Bool
     ) async -> VerificationReport {
         let source = max(2, original.byteSize)
         let copyBytes = max(1, min(source - 1, source * 3 / 25))
@@ -537,9 +548,18 @@ private struct DemoVerifier: CopyVerifying {
         let width = recorded?.width ?? (isVideo ? 3840 : 4032)
         let height = recorded?.height ?? (isVideo ? 2160 : 3024)
         let duration: TimeInterval = isVideo ? (recorded?.duration ?? 60) : 0
-        let expected = isVideo
-            ? VideoDownscale.displayTarget(width: width, height: height, enabled: downscales4KTo1080p)
-            : nil
+        let expected: PixelDimensions?
+        if isVideo {
+            expected = VideoDownscale.displayTarget(
+                width: width, height: height, enabled: downscales4KTo1080p
+            )
+        } else if kind == .photo {
+            expected = PhotoDownscale.displayTarget(
+                width: width, height: height, enabled: photoDownscalesTo12MP
+            )
+        } else {
+            expected = nil
+        }
         let originalFacts = MediaFacts(
             duration: duration, pixelWidth: width, pixelHeight: height,
             byteSize: source, hasAudio: false

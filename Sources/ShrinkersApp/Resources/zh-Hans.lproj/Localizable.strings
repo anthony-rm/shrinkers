@@ -170,8 +170,12 @@
 "Opening your library…" = "正在打开照片库…";
 "Original" = "原始文件";
 "Original resolution · %@ ~%@ Mbps at 4K/30 · photos %d%% quality" = "原始分辨率 · %@ 约 %@ Mbps（4K/30）· 照片质量 %d%%";
+"Original resolution · %@ ~%@ Mbps at 4K/30 · photos 12 MP, %d%% quality" = "原始分辨率 · %@ 约 %@ Mbps（4K/30）· 照片 12 MP，质量 %d%%";
 "4K → 1080p · %@ ~%@ Mbps at 1080p · photos %d%% quality" = "4K → 1080p · %@ 约 %@ Mbps（1080p）· 照片质量 %d%%";
+"4K → 1080p · %@ ~%@ Mbps at 1080p · photos 12 MP, %d%% quality" = "4K → 1080p · %@ 约 %@ Mbps（1080p）· 照片 12 MP，质量 %d%%";
 "Downscale 4K to 1080p" = "将 4K 缩小为 1080p";
+"Downscale photos to 12 MP" = "将照片缩小至 12 MP";
+"Smallest files only. Photos above 12 MP are encoded at 12 MP; Live Photos keep their full resolution." = "仅限最小文件：超过 12 MP 的照片将以 12 MP 编码；实况照片保留原始分辨率。";
 "Smallest files only. Videos 4K and larger are encoded at 1080p; other presets keep the original pixel dimensions." = "仅限最小文件：4K 视频以 1080p 编码。其他预设保留原始分辨率。";
 "Original restored." = "已恢复原项目。";
 "Originals are in Recently Deleted, recoverable for 30 days." = "原项目位于“最近删除”，可在 30 天内恢复。";

@@ -173,6 +173,66 @@ import Testing
         #expect(verification.copy?.pixelHeight == 900)
     }
 
+    @Test func downscalesLargePhotosTo12MPOnlyForSmallestWithOptIn() async throws {
+        let root = MediaFixture.tempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("48mp.jpg")
+        try MediaFixture.makePhoto(at: source, width: 4800, height: 3600, quality: 1.0)
+        let sourceSize = MediaFixture.fileSize(source)
+        let asset = AssetSnapshot(
+            localIdentifier: "48mp", pixelWidth: 4800, pixelHeight: 3600,
+            byteSize: sourceSize, uniformTypeIdentifier: "public.jpeg"
+        )
+        let original = ExportedOriginal(
+            url: source, kind: .photo,
+            uniformTypeIdentifier: "public.jpeg", byteSize: sourceSize
+        )
+        let optIn = EncodingOverrides(downscalePhotosTo12MP: true)
+
+        let downscaled = root.appendingPathComponent("copy.heic")
+        try await ShrinkersMediaConverter().compress(
+            original: original, asset: asset, preset: .max, overrides: optIn,
+            photoFormat: .heic, outputURL: downscaled
+        )
+        let facts = try MediaProbe.photoFacts(at: downscaled)
+        #expect(facts.pixelWidth == 4000)
+        #expect(facts.pixelHeight == 3000)
+        #expect(facts.byteSize < sourceSize)
+        let decoded = try MediaProbe.decodePhotoFully(at: downscaled)
+        #expect(decoded.width == 4000)
+        #expect(decoded.height == 3000)
+        let passing = await MediaVerifier().verify(
+            original: original, copyURL: downscaled, kind: .photo,
+            downscales4KTo1080p: false, photoDownscalesTo12MP: true
+        )
+        #expect(passing.passed, "\(passing.readableReason)")
+        let unexpected = await MediaVerifier().verify(
+            original: original, copyURL: downscaled, kind: .photo
+        )
+        #expect(!unexpected.passed)
+
+        // Metadata still rides along at the smaller size.
+        let sourceRef = try #require(CGImageSourceCreateWithURL(downscaled as CFURL, nil))
+        let properties = try #require(CGImageSourceCopyPropertiesAtIndex(sourceRef, 0, nil) as? [CFString: Any])
+        #expect(properties[kCGImagePropertyOrientation] as? Int == 1)
+        let gps = try #require(properties[kCGImagePropertyGPSDictionary] as? [CFString: Any])
+        let latitude = try #require(gps[kCGImagePropertyGPSLatitude] as? Double)
+        #expect(abs(latitude - 46.2) < 0.000_001)
+
+        // Without the opt-in, and in presets other than Smallest files, the
+        // original pixel dimensions are kept.
+        for (preset, overrides) in [(Preset.max, EncodingOverrides.none), (.balanced, optIn)] {
+            let kept = root.appendingPathComponent("kept-\(preset.rawValue).heic")
+            try await ShrinkersMediaConverter().compress(
+                original: original, asset: asset, preset: preset, overrides: overrides,
+                photoFormat: .heic, outputURL: kept
+            )
+            let keptFacts = try MediaProbe.photoFacts(at: kept)
+            #expect(keptFacts.pixelWidth == 4800)
+            #expect(keptFacts.pixelHeight == 3600)
+        }
+    }
+
     @Test func transcodesPhotoToJPEGAndMatchOriginal() async throws {
         let root = MediaFixture.tempDirectory()
         defer { try? FileManager.default.removeItem(at: root) }

@@ -15,6 +15,8 @@ public struct EncodingOverrides: Codable, Equatable, Sendable {
     public var videoCodec: VideoCodec
     /// Explicit opt-in for Smallest files: videos 4K and larger become 1080p.
     public var downscale4KTo1080p: Bool
+    /// Explicit opt-in for Smallest files: photos above 12 MP become ~12 MP.
+    public var downscalePhotosTo12MP: Bool
 
     public init(
         videoBitsPerPixelPerFrame: Double? = nil,
@@ -22,7 +24,8 @@ public struct EncodingOverrides: Codable, Equatable, Sendable {
         keyFrameIntervalSeconds: Double? = nil,
         audioBitrate: Int? = nil,
         videoCodec: VideoCodec = .hevc,
-        downscale4KTo1080p: Bool = false
+        downscale4KTo1080p: Bool = false,
+        downscalePhotosTo12MP: Bool = false
     ) {
         self.videoBitsPerPixelPerFrame = videoBitsPerPixelPerFrame
         self.photoQuality = photoQuality
@@ -30,6 +33,7 @@ public struct EncodingOverrides: Codable, Equatable, Sendable {
         self.audioBitrate = audioBitrate
         self.videoCodec = videoCodec
         self.downscale4KTo1080p = downscale4KTo1080p
+        self.downscalePhotosTo12MP = downscalePhotosTo12MP
     }
 
     public static let none = EncodingOverrides()
@@ -41,12 +45,17 @@ public struct EncodingOverrides: Codable, Equatable, Sendable {
             && audioBitrate == nil
             && videoCodec == .hevc
             && !downscale4KTo1080p
+            && !downscalePhotosTo12MP
     }
 
     /// Only Smallest files honors the downscale opt-in; the other presets
     /// keep original dimensions even when the box is ticked.
     public func resolvedDownscale4KTo1080p(for preset: Preset) -> Bool {
         preset == .max && downscale4KTo1080p
+    }
+
+    public func resolvedDownscalePhotos(for preset: Preset) -> Bool {
+        preset == .max && downscalePhotosTo12MP
     }
 
     public func resolvedVideoBitsPerPixel(for preset: Preset) -> Double {
@@ -77,7 +86,7 @@ public struct EncodingOverrides: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case videoBitsPerPixelPerFrame, photoQuality, keyFrameIntervalSeconds, audioBitrate, videoCodec
-        case downscale4KTo1080p
+        case downscale4KTo1080p, downscalePhotosTo12MP
     }
 
     public init(from decoder: Decoder) throws {
@@ -88,6 +97,7 @@ public struct EncodingOverrides: Codable, Equatable, Sendable {
         audioBitrate = try container.decodeIfPresent(Int.self, forKey: .audioBitrate)
         videoCodec = try container.decodeIfPresent(VideoCodec.self, forKey: .videoCodec) ?? .hevc
         downscale4KTo1080p = try container.decodeIfPresent(Bool.self, forKey: .downscale4KTo1080p) ?? false
+        downscalePhotosTo12MP = try container.decodeIfPresent(Bool.self, forKey: .downscalePhotosTo12MP) ?? false
     }
 }
 

@@ -120,6 +120,15 @@ public protocol CopyVerifying: Sendable {
         downscales4KTo1080p: Bool
     ) async -> VerificationReport
 
+    /// Both explicit dimension opt-ins: video 4K→1080p and photo 12 MP.
+    func verify(
+        original: ExportedOriginal,
+        copyURL: URL,
+        kind: MediaKind,
+        downscales4KTo1080p: Bool,
+        photoDownscalesTo12MP: Bool
+    ) async -> VerificationReport
+
     /// Verify a Live Photo output: still (against the original still or a
     /// selected motion frame) and, when motion is kept, the paired video.
     func verifyLivePhoto(
@@ -138,6 +147,19 @@ public extension CopyVerifying {
         downscales4KTo1080p: Bool
     ) async -> VerificationReport {
         await verify(original: original, copyURL: copyURL, kind: kind)
+    }
+
+    func verify(
+        original: ExportedOriginal,
+        copyURL: URL,
+        kind: MediaKind,
+        downscales4KTo1080p: Bool,
+        photoDownscalesTo12MP: Bool
+    ) async -> VerificationReport {
+        await verify(
+            original: original, copyURL: copyURL, kind: kind,
+            downscales4KTo1080p: downscales4KTo1080p
+        )
     }
 
     func verifyLivePhoto(
@@ -460,6 +482,7 @@ public struct PreparedDraft: Sendable {
     public let livePhotoStillFrameTime: TimeInterval?
     public let copyMotionURL: URL?
     public let downscales4KTo1080p: Bool
+    public let photoDownscalesTo12MP: Bool
 }
 
 public enum DraftOutcome: Sendable {
@@ -629,7 +652,9 @@ public struct ReplacementPipeline: Sendable {
             livePhotoStillFrameTime: livePhotoPlan?.stillFrameTime,
             copyMotionURL: motionOutputURL,
             downscales4KTo1080p: outputKind == .video
-                && overrides.resolvedDownscale4KTo1080p(for: preset)
+                && overrides.resolvedDownscale4KTo1080p(for: preset),
+            photoDownscalesTo12MP: outputKind == .photo
+                && overrides.resolvedDownscalePhotos(for: preset)
         ))
     }
 
@@ -644,7 +669,8 @@ public struct ReplacementPipeline: Sendable {
         } else {
             verification = await services.verifier.verify(
                 original: draft.original, copyURL: draft.copyURL, kind: draft.asset.kind,
-                downscales4KTo1080p: draft.downscales4KTo1080p
+                downscales4KTo1080p: draft.downscales4KTo1080p,
+                photoDownscalesTo12MP: draft.photoDownscalesTo12MP
             )
         }
         guard verification.passed else {

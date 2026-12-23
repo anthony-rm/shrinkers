@@ -170,8 +170,12 @@
 "Opening your library…" = "Ouverture de votre photothèque…";
 "Original" = "Original";
 "Original resolution · %@ ~%@ Mbps at 4K/30 · photos %d%% quality" = "Résolution d'origine · %@ ~%@ Mbit/s en 4K/30 · photos qualité %d %%";
+"Original resolution · %@ ~%@ Mbps at 4K/30 · photos 12 MP, %d%% quality" = "Résolution d'origine · %@ ~%@ Mbit/s en 4K/30 · photos 12 MP, qualité %d %%";
 "4K → 1080p · %@ ~%@ Mbps at 1080p · photos %d%% quality" = "4K → 1080p · %@ ~%@ Mbit/s en 1080p · photos qualité %d %%";
+"4K → 1080p · %@ ~%@ Mbps at 1080p · photos 12 MP, %d%% quality" = "4K → 1080p · %@ ~%@ Mbit/s en 1080p · photos 12 MP, qualité %d %%";
 "Downscale 4K to 1080p" = "Réduire la 4K à 1080p";
+"Downscale photos to 12 MP" = "Réduire les photos à 12 MP";
+"Smallest files only. Photos above 12 MP are encoded at 12 MP; Live Photos keep their full resolution." = "Fichiers plus petits uniquement : les photos de plus de 12 MP sont encodées à 12 MP ; les Live Photos gardent leur pleine résolution.";
 "Smallest files only. Videos 4K and larger are encoded at 1080p; other presets keep the original pixel dimensions." = "Fichiers plus petits uniquement : les vidéos 4K sont encodées en 1080p. Les autres préréglages gardent les dimensions d’origine.";
 "Original restored." = "Original restauré.";
 "Originals are in Recently Deleted, recoverable for 30 days." = "Les originaux sont dans Éléments supprimés récemment et restent récupérables pendant 30 jours.";
