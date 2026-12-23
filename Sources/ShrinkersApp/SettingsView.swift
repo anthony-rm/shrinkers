@@ -61,7 +61,7 @@ struct CompressionSettingsView: View {
                     get: { model.encodingOverrides.videoBitsPerPixelPerFrame ?? defaultVideoBPP },
                     set: { model.encodingOverrides.videoBitsPerPixelPerFrame = $0 }
                 ),
-                range: 0.006...0.080,
+                range: 0.006...0.12,
                 display: { localized("%.3f bits/px/frame", $0) }
             )
 
