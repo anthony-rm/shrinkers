@@ -114,6 +114,19 @@ private struct CacheAccess: LibraryAccess {
         root.appendingPathComponent("ScanCache.json")
     }
 
+    /// Polls instead of sleeping a fixed time, so a loaded machine cannot
+    /// turn a slow background refresh into a failed expectation.
+    private func waitUntil(
+        timeout: TimeInterval = 5,
+        _ condition: () -> Bool
+    ) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+    }
+
     private func makeFlow(
         loader: CachedFakeLoader,
         tokens: FakeTokens,
@@ -158,7 +171,7 @@ private struct CacheAccess: LibraryAccess {
         #expect(loader.incrementalLoads == 0)
         #expect(tokens.isUnchangedCallCount >= 1)
 
-        try? await Task.sleep(nanoseconds: 40_000_000)
+        await waitUntil { tokens.isUnchangedCallCount >= 2 }
         #expect(tokens.isUnchangedCallCount >= 2) // fast path + background revalidation
         #expect(loader.fullLoads == 0)
         #expect(loader.incrementalLoads == 0)
@@ -288,7 +301,10 @@ private struct CacheAccess: LibraryAccess {
 
         // Library changes just after the cached report paints.
         tokens.setCurrent("t2")
-        try? await Task.sleep(nanoseconds: 120_000_000)
+        await waitUntil {
+            loader.incrementalLoads == 1
+                && (try? store.load().libraryChangeToken) == "t2"
+        }
 
         #expect(loader.fullLoads == 0)
         #expect(loader.incrementalLoads == 1)

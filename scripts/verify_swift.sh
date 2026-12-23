@@ -86,8 +86,10 @@ while IFS= read -r lproj; do
   fi
   keys_file="${keys_dir}/${loc}.keys"
   sed -n 's/^"\(.*\)"[[:space:]]*=[[:space:]]*"\(.*\)";$/\1/p' "${strings}" | LC_ALL=C sort > "${keys_file}"
-  if LC_ALL=C sort "${keys_file}" | uniq -d | grep . >/dev/null 2>&1; then
-    LC_ALL=C sort "${keys_file}" | uniq -d >&2
+  # With a UTF-8 collation, BSD uniq treats "Key" and "Key…" as equal and
+  # reports them as duplicates; compare bytes like the sort does.
+  if LC_ALL=C sort "${keys_file}" | LC_ALL=C uniq -d | LC_ALL=C grep . >/dev/null 2>&1; then
+    LC_ALL=C sort "${keys_file}" | LC_ALL=C uniq -d >&2
     fail "duplicate localization keys in ${loc}.lproj"
   fi
   lproj_count=$((lproj_count + 1))
