@@ -44,6 +44,9 @@
 "1 replaced" = "已替换 1 项";
 "1 selected item has edits" = "所选 1 项包含编辑";
 "1 undone" = "已撤销 1 项";
+"2 at a time" = "一次 2 项";
+"3 at a time" = "一次 3 项";
+"4 at a time" = "一次 4 项";
 "480 MB" = "480 MB";
 "480 MB → ~ 54 MB" = "480 MB → 约 54 MB";
 "4K video · 1:00" = "4K 视频 · 1:00";
@@ -165,6 +168,7 @@
 "Open System Settings" = "打开“系统设置”";
 "Open a Folder" = "打开文件夹";
 "Open a folder…" = "打开文件夹…";
+"One at a time" = "一次一项";
 "Opening this folder" = "正在打开此文件夹";
 "Opening your library" = "正在打开照片库";
 "Opening your library…" = "正在打开照片库…";
@@ -182,6 +186,8 @@
 "Originals moved to the Trash." = "原项目已移至废纸篓。";
 "Overrides apply on top of %@." = "覆盖设置会叠加在“%@”之上。";
 "Pause" = "暂停";
+"Parallel compressions" = "并行压缩";
+"How many items are compressed at once. Default: one at a time." = "同时压缩的项目数量。默认：一次一项。";
 "Photo output format" = "照片输出格式";
 "Photo quality" = "照片质量";
 "Photo · %d × %d" = "照片 · %d × %d";

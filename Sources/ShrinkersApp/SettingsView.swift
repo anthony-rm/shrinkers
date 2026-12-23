@@ -24,6 +24,21 @@ struct CompressionSettingsView: View {
                 .help(model.photosReplacementBlockedReason
                       ?? "Compressed items go straight to Photos instead of opening the side-by-side preview.")
 
+            HStack(spacing: 12) {
+                Text("Parallel compressions")
+                    .frame(width: 168, alignment: .leading)
+                Picker("Parallel compressions", selection: $model.maxConcurrentCompressions) {
+                    Text("One at a time").tag(1)
+                    Text("2 at a time").tag(2)
+                    Text("3 at a time").tag(3)
+                    Text("4 at a time").tag(4)
+                }
+                .labelsHidden()
+                .frame(width: 180)
+                Spacer()
+            }
+            .help("How many items are compressed at once. Default: one at a time.")
+
             Divider()
 
             Text("Video")

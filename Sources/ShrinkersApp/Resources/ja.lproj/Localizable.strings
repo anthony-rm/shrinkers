@@ -44,6 +44,9 @@
 "1 replaced" = "1件置き換え";
 "1 selected item has edits" = "選択した1項目に編集があります";
 "1 undone" = "1件取り消し";
+"2 at a time" = "2 項目ずつ";
+"3 at a time" = "3 項目ずつ";
+"4 at a time" = "4 項目ずつ";
 "480 MB" = "480 MB";
 "480 MB → ~ 54 MB" = "480 MB → 約 54 MB";
 "4K video · 1:00" = "4Kビデオ · 1:00";
@@ -165,6 +168,7 @@
 "Open System Settings" = "システム設定を開く";
 "Open a Folder" = "フォルダを開く";
 "Open a folder…" = "フォルダを開く…";
+"One at a time" = "1 項目ずつ";
 "Opening this folder" = "このフォルダを開いています";
 "Opening your library" = "ライブラリを開いています";
 "Opening your library…" = "ライブラリを開いています…";
@@ -182,6 +186,8 @@
 "Originals moved to the Trash." = "元の項目はゴミ箱に移動されました。";
 "Overrides apply on top of %@." = "%@ に上書き設定を適用します。";
 "Pause" = "一時停止";
+"Parallel compressions" = "並列圧縮";
+"How many items are compressed at once. Default: one at a time." = "同時に圧縮する項目数。既定では 1 項目ずつです。";
 "Photo output format" = "写真の出力形式";
 "Photo quality" = "写真の品質";
 "Photo · %d × %d" = "写真 · %d × %d";

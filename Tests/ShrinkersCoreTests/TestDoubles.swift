@@ -20,6 +20,8 @@ final class ReplacementSpy: @unchecked Sendable {
     var exportUTI: String? = "public.heic"
     var compressError: Error?
     var compressDelayNanoseconds: UInt64 = 0
+    private var activeCompressions = 0
+    private(set) var maxActiveCompressions = 0
     var verificationFailures: [VerificationFailure] = []
     var verificationCopyBytes: Int64 = 0
     var createCopyError: Error?
@@ -53,6 +55,17 @@ final class ReplacementSpy: @unchecked Sendable {
     func recordCompression() {
         lock.lock(); defer { lock.unlock() }
         compressCallCount += 1
+    }
+
+    func beginCompression() {
+        lock.lock(); defer { lock.unlock() }
+        activeCompressions += 1
+        maxActiveCompressions = max(maxActiveCompressions, activeCompressions)
+    }
+
+    func endCompression() {
+        lock.lock(); defer { lock.unlock() }
+        activeCompressions -= 1
     }
 
     func recordLiveCompression(_ plan: LivePhotoPlan) {
@@ -175,6 +188,8 @@ private struct SpyCompressor: MediaCompressing {
                   overrides: EncodingOverrides, photoFormat: PhotoOutputFormat,
                   outputURL: URL) async throws {
         spy.recordCompression()
+        spy.beginCompression()
+        defer { spy.endCompression() }
         if spy.compressDelayNanoseconds > 0 {
             try? await Task.sleep(nanoseconds: spy.compressDelayNanoseconds)
         }

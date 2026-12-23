@@ -44,6 +44,9 @@
 "1 replaced" = "1 reemplazado";
 "1 selected item has edits" = "1 elemento seleccionado tiene ediciones";
 "1 undone" = "1 deshecho";
+"2 at a time" = "2 a la vez";
+"3 at a time" = "3 a la vez";
+"4 at a time" = "4 a la vez";
 "480 MB" = "480 MB";
 "480 MB → ~ 54 MB" = "480 MB → ~ 54 MB";
 "4K video · 1:00" = "Vídeo 4K · 1:00";
@@ -165,6 +168,7 @@
 "Open System Settings" = "Abrir Ajustes del Sistema";
 "Open a Folder" = "Abrir una carpeta";
 "Open a folder…" = "Abrir una carpeta…";
+"One at a time" = "De una en una";
 "Opening this folder" = "Abriendo esta carpeta";
 "Opening your library" = "Abriendo tu fototeca";
 "Opening your library…" = "Abriendo tu fototeca…";
@@ -182,6 +186,8 @@
 "Originals moved to the Trash." = "Los originales se movieron a la papelera.";
 "Overrides apply on top of %@." = "Las anulaciones se aplican además de %@.";
 "Pause" = "Pausar";
+"Parallel compressions" = "Compresiones en paralelo";
+"How many items are compressed at once. Default: one at a time." = "Cuántos elementos se comprimen a la vez. Valor predeterminado: de uno en uno.";
 "Photo output format" = "Formato de salida de fotos";
 "Photo quality" = "Calidad de foto";
 "Photo · %d × %d" = "Foto · %d × %d";

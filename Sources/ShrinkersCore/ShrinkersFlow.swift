@@ -70,6 +70,17 @@ public final class ShrinkersFlow: ObservableObject {
     @Published public var autoReplaceAfterCompression = false {
         didSet { if oldValue != autoReplaceAfterCompression { persistSettings() } }
     }
+    /// How many items the preparation stage compresses at once (1...4).
+    @Published public var maxConcurrentCompressions = 1 {
+        didSet {
+            let clamped = CompressionSettings.clampConcurrency(maxConcurrentCompressions)
+            if clamped != maxConcurrentCompressions {
+                maxConcurrentCompressions = clamped
+                return
+            }
+            if oldValue != maxConcurrentCompressions { persistSettings() }
+        }
+    }
     @Published public var settingsPresented = false
 
     /// A verified copy representing the focused item's compressed result,
@@ -164,6 +175,9 @@ public final class ShrinkersFlow: ObservableObject {
         if let settings = settingsStore?.load() {
             self.encodingOverrides = settings.overrides
             self.autoReplaceAfterCompression = settings.autoReplaceAfterCompression
+            self.maxConcurrentCompressions = CompressionSettings.clampConcurrency(
+                settings.maxConcurrentCompressions
+            )
         }
     }
 
@@ -173,13 +187,15 @@ public final class ShrinkersFlow: ObservableObject {
         guard let settingsStore else { return }
         settingsStore.save(CompressionSettings(
             overrides: encodingOverrides,
-            autoReplaceAfterCompression: autoReplaceAfterCompression
+            autoReplaceAfterCompression: autoReplaceAfterCompression,
+            maxConcurrentCompressions: maxConcurrentCompressions
         ))
     }
 
     public func resetCompressionSettings() {
         encodingOverrides = .none
         autoReplaceAfterCompression = false
+        maxConcurrentCompressions = 1
     }
 
     // MARK: - Scan
@@ -780,6 +796,57 @@ public final class ShrinkersFlow: ObservableObject {
         run = RunProgress(total: planned, completed: 0, current: nil, results: [], summary: nil)
         phase = .compressing
 
+        let concurrency = CompressionSettings.clampConcurrency(maxConcurrentCompressions)
+        if concurrency == 1 {
+            await prepareSequentially(
+                items: items, pipeline: pipeline, preset: preset, overrides: overrides,
+                photoFormat: photoFormat, planned: planned, runDirectory: runDirectory,
+                prepared: &prepared, failed: &failed
+            )
+        } else {
+            await prepareInParallel(
+                items: items, pipeline: pipeline, preset: preset, overrides: overrides,
+                photoFormat: photoFormat, planned: planned, runDirectory: runDirectory,
+                limit: concurrency, prepared: &prepared, failed: &failed
+            )
+        }
+
+        let stopped = stopRequested || Task.isCancelled
+        if prepared.isEmpty {
+            isRunningQueue = false
+            finishRun(results: failed, planned: planned)
+            return
+        }
+        if autoReplaceAfterCompression && !stopped {
+            await replaceAll(prepared: prepared, priorResults: failed, planned: planned)
+            isRunningQueue = false
+            return
+        }
+        previewQueue = prepared
+        previewIndex = 0
+        previewViewedIndex = 0
+        previewFullscreen = false
+        previewResults = failed
+        run = nil
+        phase = .preview
+        isRunningQueue = false
+        stopRequested = false
+        isStopping = false
+    }
+
+    /// Default path: one encode at a time; the next item's encode starts while
+    /// the previous item's full-decode verification still runs.
+    private func prepareSequentially(
+        items: [AssetSnapshot],
+        pipeline: ReplacementPipeline,
+        preset: Preset,
+        overrides: EncodingOverrides,
+        photoFormat: PhotoOutputFormat,
+        planned: Int,
+        runDirectory: URL,
+        prepared: inout [PreparedItem],
+        failed: inout [ItemRunResult]
+    ) async {
         var pendingVerification: Task<PrepareOutcome, Never>?
 
         func absorb(_ outcome: PrepareOutcome) {
@@ -835,28 +902,85 @@ public final class ShrinkersFlow: ObservableObject {
                 current: nil, results: failed, summary: nil
             )
         }
+    }
 
-        let stopped = stopRequested || Task.isCancelled
-        if prepared.isEmpty {
-            isRunningQueue = false
-            finishRun(results: failed, planned: planned)
-            return
+    /// Power-user path: up to `limit` items run their prepare + verify
+    /// pipeline at once. Results still land in selection order, and stopping
+    /// lets the in-flight items finish instead of starting new ones.
+    private func prepareInParallel(
+        items: [AssetSnapshot],
+        pipeline: ReplacementPipeline,
+        preset: Preset,
+        overrides: EncodingOverrides,
+        photoFormat: PhotoOutputFormat,
+        planned: Int,
+        runDirectory: URL,
+        limit: Int,
+        prepared: inout [PreparedItem],
+        failed: inout [ItemRunResult]
+    ) async {
+        var nextToStart = 0
+        var nextToAbsorb = 0
+        var finished = 0
+        var outcomes: [Int: PrepareOutcome] = [:]
+
+        func absorb(_ outcome: PrepareOutcome) {
+            switch outcome {
+            case .prepared(let item): prepared.append(item)
+            case .kept(let result): failed.append(result)
+            }
         }
-        if autoReplaceAfterCompression && !stopped {
-            await replaceAll(prepared: prepared, priorResults: failed, planned: planned)
-            isRunningQueue = false
-            return
+        func shouldStartMore() -> Bool {
+            nextToStart < items.count && !stopRequested && !Task.isCancelled
         }
-        previewQueue = prepared
-        previewIndex = 0
-        previewViewedIndex = 0
-        previewFullscreen = false
-        previewResults = failed
-        run = nil
-        phase = .preview
-        isRunningQueue = false
-        stopRequested = false
-        isStopping = false
+
+        await withTaskGroup(of: (index: Int, outcome: PrepareOutcome).self) { group in
+            func startNext() {
+                let index = nextToStart
+                let asset = items[index]
+                let estimate = SavingsEstimator.estimatedSavings(
+                    for: asset, preset: preset, overrides: overrides
+                ) ?? 0
+                nextToStart += 1
+                group.addTask {
+                    switch await pipeline.prepareDraft(
+                        asset: asset, preset: preset, overrides: overrides, photoFormat: photoFormat,
+                        estimatedSavingsBytes: estimate, stagingDirectory: runDirectory
+                    ) {
+                    case .kept(let result):
+                        return (index, PrepareOutcome.kept(result))
+                    case .drafted(let draft):
+                        return (index, await pipeline.verify(draft))
+                    }
+                }
+            }
+
+            while nextToStart < limit && shouldStartMore() {
+                startNext()
+            }
+            run = RunProgress(
+                total: planned, completed: 0, current: items.first, results: failed, summary: nil
+            )
+            while let next = await group.next() {
+                finished += 1
+                outcomes[next.index] = next.outcome
+                while let ready = outcomes.removeValue(forKey: nextToAbsorb) {
+                    absorb(ready)
+                    nextToAbsorb += 1
+                    persistPreparedRun(
+                        remaining: prepared, results: failed, planned: planned, directory: runDirectory
+                    )
+                }
+                while nextToStart - finished < limit && shouldStartMore() {
+                    startNext()
+                }
+                run = RunProgress(
+                    total: planned, completed: prepared.count + failed.count,
+                    current: nextToStart < items.count ? items[nextToStart] : nil,
+                    results: failed, summary: nil
+                )
+            }
+        }
     }
 
     private func replaceAll(prepared: [PreparedItem], priorResults: [ItemRunResult], planned: Int) async {
