@@ -207,7 +207,9 @@ struct AssetPreviewStage: View {
                 }
                 .nativeProminentButton()
                 .controlSize(.large)
-                .disabled(model.isApplyingFocusedReplacement)
+                .disabled(model.isApplyingFocusedReplacement
+                          || model.photosReplacementBlockedReason != nil)
+                .help(model.photosReplacementBlockedReason ?? "")
             } else {
                 Spacer(minLength: 8)
                 Button {

@@ -110,6 +110,10 @@ public final class ShrinkersFlow: ObservableObject {
     @Published public private(set) var undoingRecordID: String?
     @Published public var undoMessage: String?
 
+    /// What this Mac supports. Passed by the app; the engine default keeps
+    /// unit tests independent of the host's macOS version.
+    public let capabilities: MachineCapabilities
+
     private var access: LibraryAccess
     private var loader: LibraryLoader
     private var services: ReplacementServices
@@ -142,6 +146,7 @@ public final class ShrinkersFlow: ObservableObject {
         sessionStore: ReviewSessionStore? = nil,
         settingsStore: CompressionSettingsStore? = nil,
         preparedRunStore: PreparedRunStore? = nil,
+        capabilities: MachineCapabilities = .unrestricted,
         tokens: (any LibraryChangeTokens)? = nil,
         scanCache: ScanCacheStore? = nil,
         cacheRevalidationDelayNanoseconds: UInt64 = 250_000_000
@@ -152,6 +157,7 @@ public final class ShrinkersFlow: ObservableObject {
         self.sessionStore = sessionStore
         self.settingsStore = settingsStore
         self.preparedRunStore = preparedRunStore
+        self.capabilities = capabilities
         self.tokens = tokens
         self.scanCache = scanCache
         self.cacheRevalidationDelayNanoseconds = cacheRevalidationDelayNanoseconds
@@ -184,6 +190,13 @@ public final class ShrinkersFlow: ObservableObject {
 
     public var sourceIsFolder: Bool {
         sourceName != nil
+    }
+
+    /// Why Photos originals cannot be replaced on this Mac, or nil when they
+    /// can or when the source is a folder (which has no iCloud gate).
+    public var photosReplacementBlockedReason: String? {
+        guard !sourceIsFolder, !capabilities.photosReplacementAvailable else { return nil }
+        return localized("Replacing originals in Photos requires macOS 27. Originals are kept on this Mac.")
     }
 
     /// Prompt for access when undetermined, then scan. Denied access leaves
@@ -704,7 +717,7 @@ public final class ShrinkersFlow: ObservableObject {
     /// the verified copies then open in the preview screen.
     public func startQueue() async {
         guard phase == .report, report != nil, !selectedItems.isEmpty, !isRunningQueue,
-              !isApplyingFocusedReplacement else { return }
+              !isApplyingFocusedReplacement, photosReplacementBlockedReason == nil else { return }
         if editedSelectedCount > 0 {
             editedDisclosureAction = .queue
             editedDisclosurePresented = true
@@ -740,7 +753,7 @@ public final class ShrinkersFlow: ObservableObject {
     }
 
     private func runPreparation() async {
-        guard !isRunningQueue, report != nil else { return }
+        guard !isRunningQueue, report != nil, photosReplacementBlockedReason == nil else { return }
         let items = selectedItems
         guard !items.isEmpty else { return }
         isRunningQueue = true
@@ -1009,6 +1022,10 @@ public final class ShrinkersFlow: ObservableObject {
     private func replaceFocusedPreview(confirmedEdited: Bool) async {
         guard phase == .report, let item = focusedPreview,
               !isApplyingFocusedReplacement, !isPreparingFocusedPreview else { return }
+        if let reason = photosReplacementBlockedReason {
+            focusedPreviewFailure = reason
+            return
+        }
         if item.asset.hasAdjustments && !confirmedEdited {
             editedDisclosureAction = .focusedReplacement
             editedDisclosurePresented = true
@@ -1222,6 +1239,7 @@ public final class ShrinkersFlow: ObservableObject {
     /// Decide the viewed item. Deciding ahead of the queue cursor moves that
     /// item to the cursor first so the sequential pipeline stays intact.
     public func approvePreviewViewed() async {
+        guard photosReplacementBlockedReason == nil else { return }
         prepareViewedItemForDecision()
         await approvePreviewCurrent()
     }
@@ -1243,7 +1261,8 @@ public final class ShrinkersFlow: ObservableObject {
     /// Replace the original in Photos (and iCloud) with the verified copy
     /// shown in the preview.
     public func approvePreviewCurrent() async {
-        guard phase == .preview, !isApplyingPreviewDecision, let item = previewCurrent else { return }
+        guard phase == .preview, !isApplyingPreviewDecision, let item = previewCurrent,
+              photosReplacementBlockedReason == nil else { return }
         isApplyingPreviewDecision = true
         let pipeline = ReplacementPipeline(services: services)
         let result = await pipeline.replace(prepared: item)
@@ -1264,6 +1283,7 @@ public final class ShrinkersFlow: ObservableObject {
     }
 
     public func approveAllRemainingPreviews() async {
+        guard photosReplacementBlockedReason == nil else { return }
         while phase == .preview, previewCurrent != nil {
             await approvePreviewCurrent()
         }

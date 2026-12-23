@@ -20,7 +20,9 @@ struct CompressionSettingsView: View {
                 .font(.title3.weight(.semibold))
 
             Toggle("Replace without preview", isOn: $model.autoReplaceAfterCompression)
-                .help("Compressed items go straight to Photos instead of opening the side-by-side preview.")
+                .disabled(model.photosReplacementBlockedReason != nil)
+                .help(model.photosReplacementBlockedReason
+                      ?? "Compressed items go straight to Photos instead of opening the side-by-side preview.")
 
             Divider()
 

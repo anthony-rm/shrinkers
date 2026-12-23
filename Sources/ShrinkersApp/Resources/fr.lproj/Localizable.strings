@@ -66,6 +66,7 @@
 "Compress" = "Compresser";
 "Compress %d items" = "Compresser %d éléments";
 "Compress 1 item" = "Compresser 1 élément";
+"Compress the selected items into verified copies" = "Compresser les éléments sélectionnés en copies vérifiées";
 "Compressed" = "Compressé";
 "Compressed items go straight to Photos instead of opening the side-by-side preview." = "Les éléments compressés vont directement dans Photos au lieu d’ouvrir l’aperçu côte à côte.";
 "Compressed · %d%% smaller" = "Compressé · %d %% plus léger";
@@ -214,6 +215,7 @@
 "Replaced items can be undone while their backup is kept: 30 days, up to 5 GB." = "Les éléments remplacés peuvent être annulés tant que leur sauvegarde est conservée : 30 jours, jusqu’à 5 Go.";
 "Replacing an edited item removes its unedited original and Photos' revert ability. The copy keeps the edited look." = "Remplacer un élément modifié supprime son original non modifié et la possibilité de revenir en arrière dans Photos. La copie conserve l’apparence modifiée.";
 "Replacing in Photos…" = "Remplacement dans Photos…";
+"Replacing originals in Photos requires macOS 27. Originals are kept on this Mac." = "Le remplacement des originaux dans Photos nécessite macOS 27. Les originaux sont conservés sur ce Mac.";
 "Rescan Library" = "Relancer l’analyse de la photothèque";
 "Reset to Presets" = "Rétablir les préréglages";
 "Restored" = "Restauré";

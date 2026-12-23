@@ -8,6 +8,9 @@ struct ReportView: View {
         let report = model.report ?? ScanReport(assets: [])
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
+                if let notice = model.photosReplacementBlockedReason {
+                    InlineNotice(text: notice)
+                }
                 SavingsPanel(model: model, report: report)
                 if report.assetCount > 0 {
                     BreakdownPanel(model: model, report: report)
@@ -437,6 +440,27 @@ struct Badge: View {
     }
 }
 
+/// A quiet, full-width warning for a feature this Mac cannot run.
+struct InlineNotice: View {
+    let text: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+            Text(text)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .nativeGlassCard(cornerRadius: 10)
+    }
+}
+
 struct ReportBar: View {
     @ObservedObject var model: ShrinkersFlow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -474,7 +498,8 @@ struct ReportBar: View {
             }
             .nativeProminentButton()
             .controlSize(.large)
-            .disabled(count == 0)
+            .disabled(count == 0 || model.photosReplacementBlockedReason != nil)
+            .help(model.photosReplacementBlockedReason ?? localized("Compress the selected items into verified copies"))
         }
         .padding(.horizontal, 27)
         .padding(.bottom, 13)

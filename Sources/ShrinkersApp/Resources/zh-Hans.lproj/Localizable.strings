@@ -66,6 +66,7 @@
 "Compress" = "压缩";
 "Compress %d items" = "压缩 %d 项";
 "Compress 1 item" = "压缩 1 项";
+"Compress the selected items into verified copies" = "将所选项目压缩为已验证的副本";
 "Compressed" = "已压缩";
 "Compressed items go straight to Photos instead of opening the side-by-side preview." = "压缩后的项目会直接写回“照片”，而不打开并排预览。";
 "Compressed · %d%% smaller" = "已压缩 · 缩小 %d%%";
@@ -214,6 +215,7 @@
 "Replaced items can be undone while their backup is kept: 30 days, up to 5 GB." = "只要备份仍在保留期内（30 天，最多 5 GB），已替换的项目即可撤销。";
 "Replacing an edited item removes its unedited original and Photos' revert ability. The copy keeps the edited look." = "替换已编辑的项目会删除其未编辑的原件以及“照片”的还原能力。副本会保留编辑后的外观。";
 "Replacing in Photos…" = "正在“照片”中替换…";
+"Replacing originals in Photos requires macOS 27. Originals are kept on this Mac." = "在“照片”中替换原始项目需要 macOS 27。在这台 Mac 上会保留原始项目。";
 "Rescan Library" = "重新扫描照片库";
 "Reset to Presets" = "恢复预设";
 "Restored" = "已恢复";

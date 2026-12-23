@@ -154,6 +154,12 @@ struct OnboardingView: View {
             }
             .padding(.top, 30)
 
+            if let notice = model.photosReplacementBlockedReason {
+                InlineNotice(text: notice)
+                    .frame(maxWidth: 440)
+                    .padding(.top, 16)
+            }
+
             if let failure = model.scanFailureMessage {
                 Text(failure)
                     .font(.callout)
@@ -459,6 +465,7 @@ struct ShrinkersDesktopApp: App {
                 sessionStore: ReviewSessionStore(),
                 settingsStore: CompressionSettingsStore(),
                 preparedRunStore: PreparedRunStore(),
+                capabilities: .current,
                 tokens: adapter,
                 scanCache: ScanCacheStore.defaultStore()
             )

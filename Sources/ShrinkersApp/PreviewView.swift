@@ -108,7 +108,9 @@ private struct StandardPreviewContent: View {
                         Task { await model.approveAllRemainingPreviews() }
                     }
                     .nativeBarButton()
-                    .disabled(model.isApplyingPreviewDecision)
+                    .disabled(model.isApplyingPreviewDecision
+                              || model.photosReplacementBlockedReason != nil)
+                    .help(model.photosReplacementBlockedReason ?? "")
                 }
                 if model.isApplyingPreviewDecision {
                     ProgressView()
@@ -132,7 +134,9 @@ private struct StandardPreviewContent: View {
             }
             .nativeProminentButton()
             .controlSize(.large)
-            .disabled(model.isApplyingPreviewDecision)
+            .disabled(model.isApplyingPreviewDecision
+                      || model.photosReplacementBlockedReason != nil)
+            .help(model.photosReplacementBlockedReason ?? "")
         }
         .padding(.horizontal, 24)
         .padding(.bottom, 14)
@@ -201,7 +205,9 @@ private struct FullscreenPreviewContent: View {
                         Task { await model.approveAllRemainingPreviews() }
                     }
                     .nativeBarButton()
-                    .disabled(model.isApplyingPreviewDecision)
+                    .disabled(model.isApplyingPreviewDecision
+                              || model.photosReplacementBlockedReason != nil)
+                    .help(model.photosReplacementBlockedReason ?? "")
                     Divider().frame(height: 20)
                 }
                 if model.isApplyingPreviewDecision {
@@ -225,7 +231,9 @@ private struct FullscreenPreviewContent: View {
             }
             .nativeProminentButton()
             .controlSize(.large)
-            .disabled(model.isApplyingPreviewDecision)
+            .disabled(model.isApplyingPreviewDecision
+                      || model.photosReplacementBlockedReason != nil)
+            .help(model.photosReplacementBlockedReason ?? "")
         }
         .padding(.horizontal, 24)
         .padding(.bottom, 14)
