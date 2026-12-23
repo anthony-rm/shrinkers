@@ -9,6 +9,16 @@ import Testing
     _ = adapter as any LibraryChangeTokens
 }
 
+@Test func serializedModificationDatesCountAsUnchanged() {
+    let stored = Date(timeIntervalSince1970: 1_791_630_447.729065)
+    let reloaded = stored.addingTimeInterval(-1.1920928955078125e-07)
+    #expect(stored != reloaded)
+    #expect(PhotoKitLibraryAdapter.sameModificationDate(stored, reloaded))
+    #expect(!PhotoKitLibraryAdapter.sameModificationDate(stored, stored.addingTimeInterval(0.01)))
+    #expect(!PhotoKitLibraryAdapter.sameModificationDate(nil, stored))
+    #expect(!PhotoKitLibraryAdapter.sameModificationDate(stored, nil))
+}
+
 @Suite struct LibraryChangeGateTests {
     @Test func invalidOrMissingTokensAreTreatedAsChanged() {
         #expect(!LibraryChangeGate.isUnchanged(since: nil))

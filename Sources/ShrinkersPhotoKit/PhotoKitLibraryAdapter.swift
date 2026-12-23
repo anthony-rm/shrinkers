@@ -176,12 +176,20 @@ public final class PhotoKitLibraryAdapter: LibraryLoader, LibraryAccess,
     private static func canReuseResourceFacts(from cached: AssetSnapshot, for asset: PHAsset) -> Bool {
         // A missing modification date cannot prove the resources are unchanged.
         guard let modified = asset.modificationDate else { return false }
-        return cached.modificationDate == modified
+        return sameModificationDate(cached.modificationDate, modified)
             && cached.hasAdjustments == asset.hasAdjustments
             && cached.isVideo == (asset.mediaType == .video)
             && cached.isLivePhoto == asset.mediaSubtypes.contains(.photoLive)
             && cached.pixelWidth == asset.pixelWidth
             && cached.pixelHeight == asset.pixelHeight
+    }
+
+    /// JSON stores dates as seconds since 1970; converting back through
+    /// `Date` can differ from PhotoKit's value by ~1e-7 s, so exact
+    /// comparison would call unchanged edited assets changed on every scan.
+    static func sameModificationDate(_ cached: Date?, _ current: Date?) -> Bool {
+        guard let cached, let current else { return false }
+        return abs(cached.timeIntervalSinceReferenceDate - current.timeIntervalSinceReferenceDate) < 0.001
     }
 
     /// One `PHAssetResource.assetResources` call yields both facts: the total

@@ -292,8 +292,9 @@ Three layers cut the open time:
 2. **Per-asset cache and incremental refresh** (`CachedLibraryLoader`, change
    tokens from `LibraryChangeGate`): unchanged token reopens from
    `ScanCache.json`; changed token reuses cached facts when modification date,
-   edit flag, media type, Live Photo flag and dimensions match. New/edited
-   items re-read only their own resources.
+   edit flag, media type, Live Photo flag and dimensions match. Dates compare
+   within 1 ms because JSON seconds-since-1970 round trips drift by ~1e-7 s.
+   New/edited items re-read only their own resources.
 3. **Progress screen**: `ProgressiveLibraryLoader` emits `ScanProgress` at
    most every 100 ms with `completed/total` over the items that actually need
    a resource read (825 on a cold scan here, 0–few on a refresh) and a linear
