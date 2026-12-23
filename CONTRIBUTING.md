@@ -12,6 +12,7 @@ Thanks for wanting to help. Shrinkers is free, open source, and deliberately car
 6. **Module boundaries are real:** `ShrinkersCore` imports only Foundation; only `ShrinkersPhotoKit` may import Photos; only `ShrinkersEncode` may import AVFoundation/ImageIO; `ShrinkersApp` reaches the library through Core's seams. `verify_swift.sh` enforces this.
 7. **No uploads, no accounts, no analytics.** Compression is on-device; network use is limited to the opt-out update check.
 8. **Scan is read-only.** Estimates are labelled as estimates until a file is actually compressed.
+9. **Warn when this Mac can't run a feature.** Use `MachineCapabilities`; surface the reason in the UI and disable the action instead of letting the flow fail at the end.
 
 ## Development setup
 
@@ -22,7 +23,7 @@ cd shrinkers
 ./scripts/build_swift_app.sh --launch
 ```
 
-Requirements: macOS 13+, Xcode Command Line Tools. Tests use Swift Testing (not XCTest) because the CLT ships no XCTest.
+Requirements: the macOS 27 SDK — Xcode 27, or the macOS 27 Command Line Tools (`xcode-select --install`). The app deploys to macOS 13 and warns when a feature is unavailable there; CI runs on the `xcode-27` runner. Tests use Swift Testing (not XCTest) because the CLT ships no XCTest.
 
 The app has a built-in demo library so you can work on UI without sharing or touching real photos:
 

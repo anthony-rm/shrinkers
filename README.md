@@ -13,7 +13,7 @@ anywhere.
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-blue)
 ![Swift 5.9](https://img.shields.io/badge/Swift-5.9-orange)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green)
-![Tests: 167](https://img.shields.io/badge/tests-167%20passing-brightgreen)
+![Tests: 179](https://img.shields.io/badge/tests-179%20passing-brightgreen)
 
 <img src="docs/assets/shrinkers-report.png" width="860" alt="Shrinkers scan report: estimated savings, videos/photos/Live Photos cards, largest items list and preview stage">
 
@@ -70,8 +70,9 @@ replace the oversized originals — only after you've seen the result.
 - **Estimates.** Presets **High quality**, **Balanced** and **Smallest
   files** with estimated savings by Videos, Photos and Live Photos (Live
   Photos are chosen per item in the preview, not bulk-selected). Every preset
-  keeps the original pixel dimensions by default, and **Smallest files** can
-  optionally downscale 4K-and-larger videos to 1080p. Video bitrate targets
+  keeps the original pixel dimensions by default; **Smallest files** can
+  optionally downscale 4K-and-larger videos to 1080p and photos above 12 MP to
+  12 MP. Video bitrate targets
   scale with pixel count and frame rate (4K/30 HEVC ~12.4 / ~7.0 / ~3.5
   Mbps); photo quality is 90% / 80% / 65%.
 - **Delete unwanted items.** Select items and use **Delete…** in the bottom
@@ -128,21 +129,25 @@ replace the oversized originals — only after you've seen the result.
   them individually.
 - **Compress on-device.** Video → HEVC at the same resolution (unless the
   Smallest files 4K→1080p option is on), orientation and duration, audio
-  kept, metadata copied. Already-AAC audio is passed through untouched; other
+  kept, metadata copied. Photos → HEIC, JPEG or original format at original
+  pixel dimensions (or about 12 MP when the Smallest files **Downscale photos
+  to 12 MP** option is on; regular photos only, Live Photos keep full
+  resolution). Already-AAC audio is passed through untouched; other
   audio is re-encoded to AAC at the source sample rate and mono/stereo layout
-  when supported. Photos → HEIC, JPEG or original format at original pixel
-  dimensions. Edited items require explicit confirmation before the queue
+  when supported. Edited items require explicit confirmation before the queue
   starts.
 - **Verify fail-closed.** Copy must exist, be strictly smaller, decode fully,
-  keep the expected dimensions (source, or 1080p when the Smallest files
-  downscale option is on), duration within 0.25 s and audio presence.
+  keep the expected dimensions (source, or 1080p / ~12 MP when the Smallest
+  files downscale options are on), duration within 0.25 s and audio presence.
 - **Replace safely.** The copy is imported into Photos with capture date,
   location, favorite, hidden state and album membership; title, caption and
-  keywords are carried through Photos automation (macOS prompts for
-  Automation access the first time). The new asset is read back and compared;
-  the original is live-rechecked and only then moved to Recently Deleted. On
-  iCloud Photos libraries the copy must be confirmed synced first (macOS 27+;
-  older systems keep the original).
+  keywords are carried through Photos automation (on macOS 27 caption and
+  keywords are native PhotoKit fields, so macOS only asks for Automation
+  access when a title has to be copied). The new asset is read back and
+  compared; the original is live-rechecked and only then moved to Recently
+  Deleted. On iCloud Photos libraries the copy must be confirmed synced
+  first, which requires macOS 27; older systems keep the original and the app
+  warns before you start.
 - **History and Undo.** Every edit is appended to History: replaced items with
   sizes and saved space, kept items with the reason, undone items. Undo from
   History or Edit › Undo Last Replacement (⌘Z) while the original's backup is
@@ -150,21 +155,38 @@ replace the oversized originals — only after you've seen the result.
   its metadata and albums, the compressed copy is removed.
 - **Power-user compression controls.** Compression Settings… (⌘,) offers
   overrides on top of the preset: video codec HEVC or H.264, custom bits per
-  pixel per frame, keyframe interval, audio bitrate, photo quality, and an
-  option to replace without opening the preview. **Downscale 4K to 1080p** is
-  an explicit opt-in for Smallest files only; other presets keep the original
-  pixel dimensions. Average users only ever see the three presets.
+  pixel per frame, keyframe interval, audio bitrate, photo quality, parallel
+  compressions (1–4 items at a time; one by default), and an option to
+  replace without opening the preview. **Downscale 4K to 1080p** and
+  **Downscale photos to 12 MP** are explicit opt-ins for Smallest files only;
+  other presets keep the original pixel dimensions. Average users only ever
+  see the three presets.
 - **Folder source.** Compressed copies are written next to the originals as
   `<name>-shrunk.<ext>` with original timestamps, then originals move to the
   Trash; History undo puts them back.
 - **Demo mode.** `--demo` runs the whole flow on an in-memory library with
   generated media, without touching Photos.
 
+## Known limitations
+
+- **Replacing originals in Photos requires macOS 27.** That is the first
+  macOS with PhotoKit's synced-only iCloud lookup, which the fail-closed
+  "copy is safely in iCloud before the original goes" check needs. On macOS
+  13–26 you can still scan, compress, preview and use folder sources in full;
+  Photos originals are kept, and the app says so on the start screen and on
+  the report instead of failing at the end.
+- **Live Photos are handled one at a time.** Bulk selection skips them, and
+  edited Live Photos are skipped everywhere.
+- **Undo is time- and size-limited.** Original backups are kept 30 days and
+  up to 5 GB; older entries stay in History but can no longer be undone.
+- **Building from source needs the macOS 27 SDK** (Xcode 27 or macOS 27
+  Command Line Tools). The built app still runs on macOS 13 or later.
+
 ## Install
 
 ### Download the app (unsigned, ad-hoc signed)
 
-[Download the latest release](https://github.com/anthony-rm/shrinkers/releases/latest) — a universal build for Apple Silicon and Intel, for macOS 13 Ventura or later.
+[Download the latest release](https://github.com/anthony-rm/shrinkers/releases/latest) — a universal build for Apple Silicon and Intel, for macOS 13 Ventura or later. Replacing originals in Photos requires macOS 27: on macOS 13–26, scanning, compression, previews and folder sources work, Photos originals are kept, and the app warns before you start.
 
 Shrinkers is free and open source, and the downloadable build is **not notarized by Apple** (there is no paid Developer ID certificate). macOS Gatekeeper will therefore warn the first time you open it. Only download Shrinkers from this repository's Releases page.
 
@@ -196,7 +218,7 @@ brew install --cask anthony-rm/shrinkers/shrinkers
 
 ### Build from source
 
-**Requirements:** macOS 13 Ventura or later, and the Xcode Command Line Tools (`xcode-select --install`). No Xcode app needed, no Apple Developer account, no payment.
+**Requirements:** the macOS 27 SDK — Xcode 27, or the macOS 27 Command Line Tools (`xcode-select --install`). No Apple Developer account, no payment. The built app runs on macOS 13 or later; replacing originals in Photos needs macOS 27.
 
 ```bash
 git clone https://github.com/anthony-rm/shrinkers.git
@@ -224,13 +246,13 @@ dist/Shrinkers.app/Contents/MacOS/Shrinkers --demo-preview
 ./scripts/build_swift_app.sh --launch   # build + smoke-launch
 ```
 
-The test suite runs with Swift Testing on the Command Line Tools (167 tests, 30 suites) and covers scan reports and savings estimates, presets and encoding overrides, selection rules, scan cache and progress, the fail-closed replacement pipeline, metadata verification, verification rules, Live Photo flows, focused preview and undo, preview navigation, bulk selection and deletion, the encode pipeline, folder sources, video/audio downscaling, and the read-only Photos database facts and metadata. CI runs the same verify script and builds the app on macOS.
+The test suite runs with Swift Testing on the Command Line Tools (179 tests, 33 suites) and covers scan reports and savings estimates, presets and encoding overrides, selection rules, scan cache and progress, the fail-closed replacement pipeline, metadata verification, verification rules, Live Photo flows, focused preview and undo, preview navigation, bulk selection and deletion, the encode pipeline, photo and video downscaling, parallel compressions, machine capability gating, folder sources, and the read-only Photos database facts and metadata. CI runs the same verify script and builds the app on the `xcode-27` runner.
 
 ## How it's built
 
 Four SwiftPM targets with boundaries enforced by `scripts/verify_swift.sh`:
 
-- **`Sources/ShrinkersCore`** — pure Foundation. `AssetSnapshot`, `ScanReport`, `SavingsEstimator`, `Preset`, `SelectionRules`, `ScanCache`, `ReplacementPipeline` (prepare → preview → replace, undo backups, history), `VerificationRules`, `MetadataVerification`, Live Photo plans, and `ShrinkersFlow` — the entire UI state machine as one testable `ObservableObject`. Every rule is unit-tested without a photo library.
+- **`Sources/ShrinkersCore`** — pure Foundation. `AssetSnapshot`, `ScanReport`, `SavingsEstimator`, `Preset`, `SelectionRules`, `ScanCache`, `ReplacementPipeline` (prepare → preview → replace, undo backups, history), `VerificationRules`, `MetadataVerification`, Live Photo plans, `VideoDownscale`, `PhotoDownscale`, `MachineCapabilities`, and `ShrinkersFlow` — the entire UI state machine as one testable `ObservableObject`. Every rule is unit-tested without a photo library.
 - **`Sources/ShrinkersPhotoKit`** — the only code that imports Photos: the library adapter, original exporter, replacement service (import copy, metadata read-back, iCloud sync gate), read-only Photos database facts and metadata, and the preview media loader.
 - **`Sources/ShrinkersEncode`** — AVFoundation + ImageIO: media probe, video and photo transcoders, Live Photo encoder, folder source.
 - **`Sources/ShrinkersApp`** — the SwiftUI shell: report workspace with preview stage, before/after comparison, batch preview, history, settings, edited-item disclosure, onboarding, keyboard bridge, localized resources, and the `--demo` library.

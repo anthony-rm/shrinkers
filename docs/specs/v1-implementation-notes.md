@@ -121,6 +121,19 @@ SDKs.
   work there; replacement of Photos originals requires macOS 27+. This is the
   fail-closed reading of invariant 4.
 
+`MachineCapabilities` (Core, derived from the running OS version) mirrors
+this for the UI, and is injected into `ShrinkersFlow` (default
+`.unrestricted` so unit tests do not depend on the host OS; the app passes
+`.current`). For a Photos source without replacement support,
+`ShrinkersFlow.photosReplacementBlockedReason` is non-nil: the onboarding
+start screen and the report show an `InlineNotice`, the Compress and Replace
+buttons (batch preview, main-window stage, auto-replace toggle) are disabled
+with the reason in their help text, and `startQueue`, `approvePreview...` and
+`replaceFocusedPreview` refuse defensively. Folder sources are never blocked.
+`CapabilitiesTests` covers the version threshold, the blocked queue, the
+blocked focused replacement (no Photos copy is created) and the folder
+exemption.
+
 ## History and undo
 
 `History.json` (Application Support/Shrinkers) is append-only. Outcomes are
@@ -255,11 +268,15 @@ Out-of-range values are clamped at resolution time rather than trusted.
 - Verification: `CopyVerifying.verify(...downscales4KTo1080p:)` (default
   fallback calls the old method for test/stub conformers) passes the expected
   dimensions computed from the original's displayed size to
-  `VerificationRules.failures`; `PreparedDraft` carries the resolved flag so
-  `ReplacementPipeline.verify` can require 1080p output only for the opted-in
-  4K Smallest-files case. Encode tests cover 3840×2160 → 1920×1080 with
-  verifier acceptance/rejection, and estimator tests check the downscaled
-  pixel target reduces projections only for `.max`.
+  `VerificationRules.failures`. The v1.1 overload
+  `verify(...downscales4KTo1080p:photoDownscalesTo12MP:)` adds the photo
+  target: conformers that only implement the older overloads keep compiling
+  through a default that forwards to them. `PreparedDraft` carries the
+  resolved video and photo opt-ins so `ReplacementPipeline.verify` can require
+  1080p output only for the opted-in 4K Smallest-files case and ~12 MP only
+  for opted-in photos. Encode tests cover 3840×2160 → 1920×1080 and
+  4800×3600 → 4000×3000 with verifier acceptance/rejection, and estimator
+  tests check the downscaled pixel targets reduce projections only for `.max`.
 - Photo quality (HEIC/JPEG): preset defaults above. Output format: HEIC, JPEG,
   or match the original (HEIC/HEIF stays HEIC, anything else becomes JPEG).
 
@@ -337,6 +354,23 @@ missing library, schema, row or value falls back to Photos automation, and
 `verifyCopy` confirms a differing row through AppleScript before failing so a
 lagging database cannot reject a valid copy. `"missing value"` from AppleScript
 is now normalized to an empty field instead of becoming a keyword.
+
+### Native macOS 27 metadata
+
+On macOS 27 PhotoKit exposes the asset description as `PHAssetExtendedMetadata.caption`
+and keywords as `PHAssetExtendedMetadata.keywords`, and `PHAssetCreationRequest`
+accepts `caption` and `addKeyword(_:)`. `PhotoKitReplacementService` uses them
+when `nativeMetadataAvailable` is true (OS 27+ and a SDK 27 build): the copy is
+created with native caption/keywords, readback compares native values, and
+Photos automation is only invoked when the title is non-empty (the script
+writes all three fields at once, so the full triple is passed) or when the
+read-only database lacks a row/differs. Title still comes from the database or
+automation because PhotoKit has no title field. Asset resources are created
+with `PHAssetResourceCreationOptions.contentType` on macOS 26+ instead of the
+deprecated UTI string. Older systems keep the AppleScript path. Native
+creation and readback need the real Photos library, so they belong to the
+manual acceptance gate; the fallback logic is covered indirectly by the
+existing `PhotosScripting` tests.
 
 ### Verification overlap
 
@@ -699,18 +733,64 @@ flags: `--demo-onboarding`, `--demo-history`,
 `--demo-settings`, `--demo-disclosure`, `--demo-preview`,
 `--demo-preview-photo`, `--demo-compress`, `--demo-snapshot <dir>`.
 
+## Photo downscaling to 12 MP (v1.1)
+
+`PhotoDownscale` (Core) is the photo counterpart of `VideoDownscale`:
+`EncodingOverrides.downscalePhotosTo12MP` (default false, old settings decode
+it as false, counts as a Custom override and is cleared by Reset to Presets)
+applies only while **Smallest files** is selected. Photos above the classic
+12 MP size (`triggerPixelCount` = 4032×3024) are encoded at about 12,000,000
+pixels with a uniform scale factor (8064×6048 → 4000×3000, portrait keeps its
+orientation); a 4032×3024 photo is left alone. Regular photos only: Live
+Photo stills and motion clips keep their dimensions. `PhotoTranscoder` renders
+the scaled `CGImage` with high interpolation at the target dimensions and
+preserves orientation/EXIF/GPS; `SavingsEstimator` projects the reduced pixel
+count; `MediaVerifier` requires the target dimensions through the 5-parameter
+`verify(...photoDownscalesTo12MP:)` overload; `PreparedDraft` carries
+`photoDownscalesTo12MP`. The preset detail line gains `photos 12 MP, N%
+quality` for the two combos where it is on. Settings shows the toggle under
+Photos, disabled unless Smallest files is selected. `PhotoDownscaleTests` and
+`EncodePipelineTests.downscalesLargePhotosTo12MPOnlyForSmallestWithOptIn`
+cover the target math, preset gating, estimator, legacy decoding, draft
+flags, the real HEIC encode (dimensions, full decode, GPS/orientation,
+verifier accept/reject) and the untouched cases.
+
+## Parallel compressions (v1.1)
+
+`CompressionSettings.maxConcurrentCompressions` (1...4, default 1, clamped on
+init/load/decode; stale settings without the key decode as 1) is persisted
+with the other compression settings and shown in Compression Settings as
+**Parallel compressions** (`One at a time` … `4 at a time`).
+
+- `maxConcurrentCompressions == 1` keeps the original sequential path
+  (`prepareSequentially`): one encode at a time and the next encode overlaps
+  the previous full-decode verification.
+- Values above 1 use `prepareInParallel`: a task group keeps up to K items
+  in flight, each running its own `prepareDraft` → `verify`; results are
+  absorbed in selection order and persisted after every absorbed item, so
+  the preview queue keeps its order. The progress screen shows the most
+  recently started item. Stopping stops starting new items and lets the
+  in-flight ones finish; replacement stays sequential on every path.
+  Measured earlier concurrent video encodes on the same hardware encoder
+  gain little; parallel runs mainly help batches of photos. `ParallelCompressionTests`
+  proves the sequential default (`maxActiveCompressions == 1`), that limit 2
+  overlaps two encodes, selection order is preserved, and settings
+  decode/clamp/persist safely.
+
 ## What automated tests can and cannot cover
 
 Covered: scan/estimates/selection, flow state machine (prepare → preview →
 keep/approve → summary, auto-replace, stop), overrides and their estimates
 and persistence, every pipeline gate and cleanup path with fakes, real
 HEVC/H.264/HEIC/JPEG encoding and verification on generated fixtures with
-audio and rotation, folder scan/replace/undo, backup store pruning, history
-outcomes/totals/decoding, session persistence, AppleScript codec
+audio and rotation, photo and video downscaling, parallel compressions,
+machine capability gating, folder scan/replace/undo, backup store pruning,
+history outcomes/totals/decoding, session persistence, AppleScript codec
 escaping/parsing.
 
 Not covered by automated tests because they need the user's real Photos
 library and permission prompts: live Photos fetch/creation/deletion, Photos
-automation against the real app, iCloud sync confirmation, Photos undo
-against a real library, and the resulting Recently Deleted behaviour. Those
-remain manual acceptance gates.
+automation against the real app, native macOS 27 caption/keyword creation
+and readback, iCloud sync confirmation, Photos undo against a real library,
+and the resulting Recently Deleted behaviour. Those remain manual acceptance
+gates.
