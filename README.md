@@ -184,6 +184,16 @@ Shrinkers is free and open source, and the downloadable build is **not notarized
    - The release notes include the zip's SHA-256 checksum; verify your download with `shasum -a 256 Shrinkers-<version>.zip`.
 4. On first launch, give Shrinkers access to your photo library when macOS asks. Shrinkers reads through PhotoKit; Photos performs any deletion. If something feels wrong, originals are in **Recently Deleted** in Photos for 30 days.
 
+### Homebrew (tap)
+
+```bash
+brew tap anthony-rm/shrinkers
+brew trust --cask anthony-rm/shrinkers/shrinkers
+brew install --cask anthony-rm/shrinkers/shrinkers
+```
+
+`brew trust` is Homebrew 7's trust step for third-party taps; on older Homebrew that doesn't have the command, skip it. `brew upgrade --cask shrinkers` (or `brew upgrade`) picks up new releases. The same first-launch Gatekeeper warning applies — the cask prints the Open Anyway step (or the `xattr` alternative) when it finishes installing.
+
 ### Build from source
 
 **Requirements:** macOS 13 Ventura or later, and the Xcode Command Line Tools (`xcode-select --install`). No Xcode app needed, no Apple Developer account, no payment.
