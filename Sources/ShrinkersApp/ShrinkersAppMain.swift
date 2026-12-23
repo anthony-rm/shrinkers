@@ -488,6 +488,11 @@ struct ShrinkersDesktopApp: App {
         .defaultSize(width: 1100, height: 860)
         .windowResizability(.contentMinSize)
         .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("About Shrinkers") {
+                    showLightfastAboutPanel()
+                }
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Rescan Library") {
                     Task { await model.rescan() }
@@ -537,7 +542,36 @@ struct ShrinkersDesktopApp: App {
                 }
                 .keyboardShortcut(",", modifiers: .command)
             }
-            CommandGroup(replacing: .help) {}
+            CommandGroup(replacing: .help) {
+                Menu("Lightfast") {
+                    Button("Keepers on GitHub") {
+                        NSWorkspace.shared.open(LightfastLinks.keepers)
+                    }
+                    Button("Shrinkers on GitHub") {
+                        NSWorkspace.shared.open(LightfastLinks.shrinkers)
+                    }
+                    Button("Lightfast suite on GitHub") {
+                        NSWorkspace.shared.open(LightfastLinks.suite)
+                    }
+                }
+            }
         }
     }
+}
+
+enum LightfastLinks {
+    static let suite = URL(string: "https://github.com/anthony-rm/lightfast")!
+    static let keepers = URL(string: "https://github.com/anthony-rm/keepers")!
+    static let shrinkers = URL(string: "https://github.com/anthony-rm/shrinkers")!
+}
+
+@MainActor func showLightfastAboutPanel() {
+    let credits = NSAttributedString(
+        string: localized("Part of Lightfast — a small suite of macOS apps for Apple Photos."),
+        attributes: [
+            .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
+            .foregroundColor: NSColor.secondaryLabelColor,
+        ]
+    )
+    NSApplication.shared.orderFrontStandardAboutPanel(options: [.credits: credits])
 }

@@ -395,3 +395,8 @@
 "This compressor can't process Live Photos." = "このコンプレッサーは Live Photo を処理できません。";
 "This item isn't a Live Photo." = "この項目は Live Photo ではありません。";
 "The Live Photo's metadata track couldn't be copied." = "Live Photo のメタデータトラックをコピーできませんでした。";
+"Keepers on GitHub" = "GitHub の Keepers";
+"Shrinkers on GitHub" = "GitHub の Shrinkers";
+"Lightfast suite on GitHub" = "GitHub の Lightfast スイート";
+"Part of Lightfast — a small suite of macOS apps for Apple Photos." = "Lightfast の一部 — Apple 写真向けの小さな macOS アプリスイートです。";
+"About Shrinkers" = "Shrinkers について";

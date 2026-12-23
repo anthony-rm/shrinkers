@@ -11,6 +11,7 @@ Notable changes to Shrinkers, newest first. Versions are SemVer; every release a
 - **Optional 12 MP photo downscaling** for the Smallest files preset.
 - **Optional parallel compressions** (1–4 at a time) for batch preparation.
 - **Video trimming** in the focused stage before replacement, with a boundary-frame preview while dragging trim handles; trimming flows through encoding and verification.
+- Lightfast suite identity: the About panel credits Lightfast, and Help has a Lightfast menu linking to Keepers, Shrinkers and the suite on GitHub.
 
 ### Changed
 
