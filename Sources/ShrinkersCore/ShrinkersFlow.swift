@@ -1055,25 +1055,7 @@ public final class ShrinkersFlow: ObservableObject {
             estimatedSavingsBytes: 0, stagingDirectory: runDirectory,
             livePhotoPlan: LivePhotoPlan(action: action, stillFrameTime: stillFrameTime)
         )
-        guard generation == focusedPreviewGeneration, phase == .report,
-              focusedAsset?.localIdentifier == asset.localIdentifier,
-              !Task.isCancelled else {
-            discardPreparedOutcome(outcome, runDirectory: runDirectory)
-            if generation == focusedPreviewGeneration {
-                isPreparingFocusedPreview = false
-            }
-            return
-        }
-        isPreparingFocusedPreview = false
-        switch outcome {
-        case .prepared(let item):
-            focusedPreview = item
-        case .kept(let result):
-            discardPreparedOutcome(outcome, runDirectory: runDirectory)
-            focusedPreviewRunDirectory = nil
-            focusedPreviewFailure = result.keptReason
-            refreshHistory()
-        }
+        finishFocusedPreparation(outcome, runDirectory: runDirectory, generation: generation, asset: asset)
     }
 
     /// Encode the focused item into staging without touching the library, so
@@ -1102,6 +1084,57 @@ public final class ShrinkersFlow: ObservableObject {
             asset: asset, preset: preset, overrides: overrides, photoFormat: photoFormat,
             estimatedSavingsBytes: estimate, stagingDirectory: runDirectory
         )
+        finishFocusedPreparation(outcome, runDirectory: runDirectory, generation: generation, asset: asset)
+    }
+
+    /// A regular video long enough to cut can be trimmed in the main stage.
+    public var canTrimFocusedAsset: Bool {
+        guard phase == .report, let asset = focusedAsset,
+              asset.kind == .video,
+              TrimRange.isTrimmable(duration: asset.duration),
+              focusedPreview == nil, !isPreparingFocusedPreview,
+              !isApplyingFocusedReplacement else { return false }
+        return true
+    }
+
+    /// Encode the focused video trimmed to `range` into staging. Like the
+    /// plain preview, nothing in the library changes until Replace Original;
+    /// the copy is verified against the trimmed duration.
+    public func prepareTrimmedFocusedPreview(range: TrimRange) async {
+        guard canTrimFocusedAsset, let asset = focusedAsset,
+              let resolved = range.resolved(forTotalDuration: asset.duration) else { return }
+        focusedPreviewGeneration += 1
+        let generation = focusedPreviewGeneration
+        focusedPreviewFailure = nil
+        lastReplacedFocusedItem = nil
+        isPreparingFocusedPreview = true
+
+        let preset = self.preset
+        let overrides = self.encodingOverrides
+        let photoFormat = self.photoFormat
+        let estimate = SavingsEstimator.estimatedSavings(
+            for: asset, preset: preset, overrides: overrides, trimRange: resolved
+        ) ?? 0
+        let runDirectory = services.stagingRoot
+            .appendingPathComponent("Preview-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: runDirectory, withIntermediateDirectories: true)
+        focusedPreviewRunDirectory = runDirectory
+
+        let pipeline = ReplacementPipeline(services: services)
+        let outcome = await pipeline.prepare(
+            asset: asset, preset: preset, overrides: overrides, photoFormat: photoFormat,
+            estimatedSavingsBytes: estimate, stagingDirectory: runDirectory,
+            trimRange: resolved
+        )
+        finishFocusedPreparation(outcome, runDirectory: runDirectory, generation: generation, asset: asset)
+    }
+
+    private func finishFocusedPreparation(
+        _ outcome: PrepareOutcome,
+        runDirectory: URL,
+        generation: Int,
+        asset: AssetSnapshot
+    ) {
         guard generation == focusedPreviewGeneration, phase == .report,
               focusedAsset?.localIdentifier == asset.localIdentifier,
               !Task.isCancelled else {
@@ -1200,6 +1233,7 @@ public final class ShrinkersFlow: ObservableObject {
             if let copyFacts = item.copyFacts {
                 replacement.pixelWidth = copyFacts.pixelWidth
                 replacement.pixelHeight = copyFacts.pixelHeight
+                if copyFacts.duration > 0 { replacement.duration = copyFacts.duration }
             }
             replacement.isFavorite = item.metadata.isFavorite
             replacement.isHidden = item.metadata.isHidden

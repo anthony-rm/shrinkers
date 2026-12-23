@@ -13,7 +13,7 @@ anywhere.
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-blue)
 ![Swift 5.9](https://img.shields.io/badge/Swift-5.9-orange)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green)
-![Tests: 179](https://img.shields.io/badge/tests-179%20passing-brightgreen)
+![Tests: 186](https://img.shields.io/badge/tests-186%20passing-brightgreen)
 
 <img src="docs/assets/shrinkers-report.png" width="860" alt="Shrinkers scan report: estimated savings, videos/photos/Live Photos cards, largest items list and preview stage">
 
@@ -136,9 +136,17 @@ replace the oversized originals — only after you've seen the result.
   audio is re-encoded to AAC at the source sample rate and mono/stereo layout
   when supported. Edited items require explicit confirmation before the queue
   starts.
+- **Trim videos in place.** Focus a regular video in the main stage and press
+  **Trim…** to drag start and end handles over the timeline; the sheet shows
+  the selected runtime and an estimated copy size. **Trim & Compress** encodes
+  only that range at the current preset and verifies the copy against the
+  trimmed duration, then shows the trimmed copy with its facts; **Replace
+  Original** moves the full original to Recently Deleted and Undo restores
+  it. Live Photos and clips shorter than one second can't be trimmed.
 - **Verify fail-closed.** Copy must exist, be strictly smaller, decode fully,
   keep the expected dimensions (source, or 1080p / ~12 MP when the Smallest
-  files downscale options are on), duration within 0.25 s and audio presence.
+  files downscale options are on), duration within 0.25 s of the source — or
+  of the chosen trim range — and audio presence.
 - **Replace safely.** The copy is imported into Photos with capture date,
   location, favorite, hidden state and album membership; title, caption and
   keywords are carried through Photos automation (on macOS 27 caption and
@@ -177,6 +185,8 @@ replace the oversized originals — only after you've seen the result.
   the report instead of failing at the end.
 - **Live Photos are handled one at a time.** Bulk selection skips them, and
   edited Live Photos are skipped everywhere.
+- **Trimming is per video in the focused stage.** Bulk selection has no trim
+  step; trimmed copies keep the preset's bitrate for the kept range.
 - **Undo is time- and size-limited.** Original backups are kept 30 days and
   up to 5 GB; older entries stay in History but can no longer be undone.
 - **Building from source needs the macOS 27 SDK** (Xcode 27 or macOS 27
@@ -246,7 +256,7 @@ dist/Shrinkers.app/Contents/MacOS/Shrinkers --demo-preview
 ./scripts/build_swift_app.sh --launch   # build + smoke-launch
 ```
 
-The test suite runs with Swift Testing on the Command Line Tools (179 tests, 33 suites) and covers scan reports and savings estimates, presets and encoding overrides, selection rules, scan cache and progress, the fail-closed replacement pipeline, metadata verification, verification rules, Live Photo flows, focused preview and undo, preview navigation, bulk selection and deletion, the encode pipeline, photo and video downscaling, parallel compressions, machine capability gating, folder sources, and the read-only Photos database facts and metadata. CI runs the same verify script and builds the app on the `xcode-27` runner.
+The test suite runs with Swift Testing on the Command Line Tools (186 tests, 34 suites) and covers scan reports and savings estimates, presets and encoding overrides, selection rules, scan cache and progress, the fail-closed replacement pipeline, metadata verification, verification rules, video trimming, Live Photo flows, focused preview and undo, preview navigation, bulk selection and deletion, the encode pipeline, photo and video downscaling, parallel compressions, machine capability gating, folder sources, and the read-only Photos database facts and metadata. CI runs the same verify script and builds the app on the `xcode-27` runner.
 
 ## How it's built
 

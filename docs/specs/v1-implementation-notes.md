@@ -777,13 +777,35 @@ with the other compression settings and shown in Compression Settings as
   overlaps two encodes, selection order is preserved, and settings
   decode/clamp/persist safely.
 
+## Video trimming
+
+A regular video in the focused stage can be trimmed before replacement.
+`TrimRange` (Core) is an intersected, millisecond-rounded slice of the
+timeline: at least 0.5 s, strictly shorter than the source
+(`resolved(forTotalDuration:)`). `SavingsEstimator` scales projections and
+savings by the kept fraction; `canTrimFocusedAsset` is true only for regular
+videos of at least one second with no staged preview. `prepareTrimmedFocusedPreview`
+sends the range through `ReplacementPipeline.prepareDraft` → `compress(trimRange:)`
+→ `prepare(trimRange:)`: `VideoTranscoder` limits the `AVAssetReader` with
+`timeRange` and starts the `AVAssetWriter` session at the slice start, so the
+copy begins at zero and keeps the source dims/audio/metadata. `PreparedDraft`
+and `PreparedItem` carry the resolved `TrimRange` (optional, so persisted runs
+decode as nil); verification receives `expectedDuration` through the 6-arg
+`CopyVerifying.verify` and `VerificationRules.failures`, so duration is checked
+against the chosen slice rather than the full original. Photos and Live Photos
+with a range are kept with a reason before any encode. The focused stage shows
+the trim sheet (`VideoTrimSheet`, custom two-handle bar), then plays the
+trimmed copy directly instead of the before/after sync comparison; Replace and
+Undo are the normal focused paths. Trimming is not offered in bulk selection.
+
 ## What automated tests can and cannot cover
 
 Covered: scan/estimates/selection, flow state machine (prepare → preview →
 keep/approve → summary, auto-replace, stop), overrides and their estimates
 and persistence, every pipeline gate and cleanup path with fakes, real
 HEVC/H.264/HEIC/JPEG encoding and verification on generated fixtures with
-audio and rotation, photo and video downscaling, parallel compressions,
+audio and rotation, photo and video downscaling, video trimming ranges and
+encodes, parallel compressions,
 machine capability gating, folder scan/replace/undo, backup store pruning,
 history outcomes/totals/decoding, session persistence, AppleScript codec
 escaping/parsing.

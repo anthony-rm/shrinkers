@@ -31,7 +31,14 @@ struct AssetPreviewStage: View {
     @StateObject private var state = AssetPreviewState()
     @StateObject private var comparison = ComparisonController()
     @StateObject private var liveStage = LivePhotoStageState()
+    @StateObject private var trimStage = TrimStageState()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var availableVideoSource: VideoPreviewSource? {
+        if let videoAsset = state.videoAsset { return .asset(videoAsset) }
+        if let localVideoURL = state.localVideoURL { return .url(localVideoURL) }
+        return nil
+    }
 
     private var context: String {
         model.sourceIsFolder ? "folder" : (DemoMode.isActive ? "demo" : "photos")
@@ -81,6 +88,18 @@ struct AssetPreviewStage: View {
                 }
             )
         }
+        .sheet(isPresented: $trimStage.sheetPresented) {
+            if let source = trimStage.source ?? availableVideoSource {
+                VideoTrimSheet(
+                    asset: asset, source: source, model: model,
+                    onCancel: { trimStage.sheetPresented = false },
+                    onTrim: { range in
+                        trimStage.sheetPresented = false
+                        Task { await model.prepareTrimmedFocusedPreview(range: range) }
+                    }
+                )
+            }
+        }
     }
 
     private var header: some View {
@@ -113,8 +132,17 @@ struct AssetPreviewStage: View {
         ZStack {
             RoundedRectangle(cornerRadius: 12).fill(Color.black.opacity(0.07))
             if let prepared = preparedPreview {
-                BeforeAfterComparison(item: prepared, controller: comparison)
+                if prepared.trimRange != nil {
+                    VideoPreviewPlayer(
+                        source: .url(prepared.copyURL),
+                        identity: "trimmed|\(prepared.id)|\(prepared.copyBytes)",
+                        autoPlay: true
+                    )
                     .transition(.opacity)
+                } else {
+                    BeforeAfterComparison(item: prepared, controller: comparison)
+                        .transition(.opacity)
+                }
             } else if let videoAsset = state.videoAsset {
                 VideoPreviewPlayer(source: .asset(videoAsset), identity: cacheKey)
             } else if let localVideoURL = state.localVideoURL {
@@ -234,6 +262,16 @@ struct AssetPreviewStage: View {
                     .controlSize(.large)
                     .disabled(!model.canPrepareFocusedLivePreview)
                 } else {
+                    if asset.kind == .video {
+                        Button(localized("Trim…")) {
+                            trimStage.source = availableVideoSource
+                            trimStage.sheetPresented = true
+                        }
+                        .nativeButton()
+                        .controlSize(.large)
+                        .disabled(!model.canTrimFocusedAsset || availableVideoSource == nil)
+                        .help(localized("Cut the video to a shorter range and compress that copy."))
+                    }
                     Button(model.isSelected(asset) ? localized("Keep") : localized("Compress")) {
                         model.toggleDecision(for: asset)
                     }

@@ -62,6 +62,7 @@
 "Cancel" = "キャンセル";
 "Checking what changed since your last scan. Nothing is being changed." = "前回のスキャン以降の変更を確認しています。何も変更していません。";
 "Choose a folder to scan for large photos and videos." = "大きな写真やビデオを探すフォルダを選択します。";
+"Choose a trim range that keeps at least 0.5 seconds and removes something." = "0.5 秒以上を残し、一部を削除する範囲を選択してください。";
 "Close" = "閉じる";
 "Close preview (Esc)" = "プレビューを閉じる（Esc）";
 "Codec" = "コーデック";
@@ -90,12 +91,14 @@
 "Couldn't save the copy. %@" = "コピーを保存できませんでした。%@";
 "Couldn't save the original for undo. %@" = "元に戻すための元の項目を保存できませんでした。%@";
 "Custom" = "カスタム";
+"Cut the video to a shorter range and compress that copy." = "ビデオを短い範囲にトリムしてコピーを圧縮します。";
 "Delete Selected…" = "選択項目を削除…";
 "Deleted" = "削除済み";
 "Delete…" = "削除…";
 "Deselect All" = "選択をすべて解除";
 "Deselect all items" = "すべての項目の選択を解除";
 "Done" = "完了";
+"Drag a handle to choose a shorter section." = "ハンドルをドラッグして短い範囲を選択してください。";
 "Drag to compare" = "ドラッグして比較";
 "Edited" = "編集済み";
 "Estimated savings" = "推定節約量";
@@ -169,6 +172,7 @@
 "Open a Folder" = "フォルダを開く";
 "Open a folder…" = "フォルダを開く…";
 "One at a time" = "1 項目ずつ";
+"Only videos can be trimmed." = "トリムできるのはビデオのみです。";
 "Opening this folder" = "このフォルダを開いています";
 "Opening your library" = "ライブラリを開いています";
 "Opening your library…" = "ライブラリを開いています…";
@@ -244,6 +248,7 @@
 "Select all items that can be compressed" = "圧縮可能な項目をすべて選択";
 "Select items over" = "容量が次の値を超える項目を選択";
 "Select or deselect all items of this kind" = "この種類の項目をすべて選択または解除";
+"Selected %@ of %@ · ~%@" = "%@ / %@ を選択 · 約%@";
 "Selected for compression" = "圧縮対象に選択";
 "Shrink large photos and videos." = "大きな写真と動画を縮小。";
 "Shrinkers couldn't read its history file." = "Shrinkers は履歴ファイルを読み取れませんでした。";
@@ -323,6 +328,10 @@
 "This frees %@. You can recover them from Recently Deleted in Photos for 30 days." = "%@ の空き容量が増えます。「写真」の「最近削除した項目」から 30 日間復元できます。";
 "This frees %@. You can recover them from the Trash." = "%@ の空き容量が増えます。ゴミ箱から復元できます。";
 "This version of macOS can't confirm iCloud sync, so the original was kept." = "このバージョンの macOS では iCloud 同期を確認できないため、元の項目を保持しました。";
+"Trim & Compress" = "トリムして圧縮";
+"Trim video" = "ビデオをトリム";
+"Trim…" = "トリム…";
+"Trimmed to %@" = "%@ にトリム済み";
 "Undo" = "元に戻す";
 "Undo Last Replacement" = "最後の置き換えを元に戻す";
 "Undoing…" = "元に戻しています…";

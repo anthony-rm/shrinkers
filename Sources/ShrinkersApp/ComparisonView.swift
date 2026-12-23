@@ -656,7 +656,11 @@ struct PreparedFactsStrip: View {
         let facts = item.copyFacts ?? item.originalFacts
         let width = facts?.pixelWidth ?? item.asset.pixelWidth
         let height = facts?.pixelHeight ?? item.asset.pixelHeight
-        var parts = [localized("Verified"), "\(width) × \(height)"]
+        var parts = [localized("Verified")]
+        if let trimRange = item.trimRange {
+            parts.append(localized("Trimmed to %@", DisplayFormat.duration(trimRange.duration)))
+        }
+        parts.append("\(width) × \(height)")
         if item.asset.kind == .video {
             let duration = facts?.duration ?? item.asset.duration
             if duration > 0 { parts.append(DisplayFormat.duration(duration)) }

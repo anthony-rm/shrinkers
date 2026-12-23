@@ -176,4 +176,77 @@ import Testing
         }
         #expect(spy.compressTrimRanges.isEmpty)
     }
+
+    private struct GrantedAccess: LibraryAccess {
+        func currentStatus() async -> LibraryAccessStatus { .granted }
+        func requestAccess() async -> LibraryAccessStatus { .granted }
+    }
+
+    private final class FixedLoader: LibraryLoader, @unchecked Sendable {
+        let assets: [AssetSnapshot]
+        init(_ assets: [AssetSnapshot]) { self.assets = assets }
+        func loadAll() async throws -> [AssetSnapshot] { assets }
+    }
+
+    private func makeFlow(assets: [AssetSnapshot]) -> (ShrinkersFlow, ReplacementSpy, URL) {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("shrinkers-trim-flow-\(UUID().uuidString)", isDirectory: true)
+        let spy = ReplacementSpy()
+        spy.verificationCopyBytes = 20_000_000
+        let history = HistoryLog(fileURL: root.appendingPathComponent("History.json"))
+        let staging = root.appendingPathComponent("Staging", isDirectory: true)
+        let flow = ShrinkersFlow(
+            access: GrantedAccess(), loader: FixedLoader(assets),
+            services: spy.makeServices(history: history, stagingRoot: staging)
+        )
+        return (flow, spy, root)
+    }
+
+    @Test func flowTrimsAFocusedRegularVideo() async throws {
+        let videoAsset = AssetSnapshot(
+            localIdentifier: "vid-1", pixelWidth: 3840, pixelHeight: 2160, isVideo: true,
+            duration: 60, byteSize: 300_000_000, uniformTypeIdentifier: "public.quicktime-movie"
+        )
+        let (flow, spy, root) = makeFlow(assets: [videoAsset])
+        defer { try? FileManager.default.removeItem(at: root) }
+        await flow.requestAccessThenScan()
+        #expect(flow.focusedAsset?.localIdentifier == "vid-1")
+        #expect(flow.canTrimFocusedAsset)
+
+        await flow.prepareTrimmedFocusedPreview(range: TrimRange(start: 5, duration: 10))
+        let prepared = try #require(flow.focusedPreview)
+        #expect(prepared.trimRange == TrimRange(start: 5, duration: 10))
+        #expect(spy.compressTrimRanges == [TrimRange(start: 5, duration: 10)])
+        #expect(spy.verifyExpectedDurations == [10])
+        #expect(!flow.canTrimFocusedAsset, "no trim action while a preview is staged")
+
+        flow.keepFocusedPreview()
+        #expect(flow.focusedPreview == nil)
+        #expect(flow.canTrimFocusedAsset)
+    }
+
+    @Test func trimIsOnlyOfferedForRegularVideos() async {
+        let photo = AssetSnapshot(
+            localIdentifier: "photo", pixelWidth: 4032, pixelHeight: 3024,
+            byteSize: 20_000_000, uniformTypeIdentifier: "public.heic"
+        )
+        let shortVideo = AssetSnapshot(
+            localIdentifier: "short", pixelWidth: 640, pixelHeight: 360, isVideo: true,
+            duration: 0.8, byteSize: 1_000_000, uniformTypeIdentifier: "public.quicktime-movie"
+        )
+        let live = AssetSnapshot(
+            localIdentifier: "live", pixelWidth: 4032, pixelHeight: 3024, duration: 2,
+            byteSize: 5_000_000, uniformTypeIdentifier: "public.heic"
+        )
+        for asset in [photo, shortVideo, live] {
+            let (flow, spy, root) = makeFlow(assets: [asset])
+            defer { try? FileManager.default.removeItem(at: root) }
+            await flow.requestAccessThenScan()
+            #expect(flow.focusedAsset?.localIdentifier == asset.localIdentifier)
+            #expect(!flow.canTrimFocusedAsset)
+            await flow.prepareTrimmedFocusedPreview(range: TrimRange(start: 0, duration: 0.5))
+            #expect(flow.focusedPreview == nil)
+            #expect(spy.compressTrimRanges.isEmpty)
+        }
+    }
 }

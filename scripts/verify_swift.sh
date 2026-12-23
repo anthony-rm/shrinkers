@@ -71,7 +71,8 @@ while true; do
   if swift build >"${build_log}" 2>&1; then
     break
   fi
-  if grep -q 'TestingMacros.*could not be found' "${build_log}" && [ "${build_attempt}" -lt "${MAX_BUILD_ATTEMPTS}" ]; then
+  if grep -qE '(TestingMacros|SwiftUIMacros).*could not be found' "${build_log}" && [ "${build_attempt}" -lt "${MAX_BUILD_ATTEMPTS}" ]; then
+    echo "note: Swift macro-plugin resolution flake (attempt ${build_attempt}) — retrying"
     build_attempt=$((build_attempt + 1))
     continue
   fi
@@ -99,7 +100,7 @@ while true; do
   if run_tests; then
     break
   fi
-  if grep -q 'TestingMacros.*could not be found' "${build_log}" && [ "${attempt}" -lt "${MAX_TEST_ATTEMPTS}" ]; then
+  if grep -qE '(TestingMacros|SwiftUIMacros).*could not be found' "${build_log}" && [ "${attempt}" -lt "${MAX_TEST_ATTEMPTS}" ]; then
     echo "note: Swift Testing macro-plugin resolution flake (attempt ${attempt}) — retrying"
     attempt=$((attempt + 1))
     continue

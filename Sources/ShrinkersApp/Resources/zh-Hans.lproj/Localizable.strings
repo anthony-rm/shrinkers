@@ -62,6 +62,7 @@
 "Cancel" = "取消";
 "Checking what changed since your last scan. Nothing is being changed." = "正在检查自上次扫描以来的更改。不会改动任何内容。";
 "Choose a folder to scan for large photos and videos." = "选择要扫描大尺寸照片和视频的文件夹。";
+"Choose a trim range that keeps at least 0.5 seconds and removes something." = "请选择至少保留 0.5 秒并去掉部分内容的范围。";
 "Close" = "关闭";
 "Close preview (Esc)" = "关闭预览（Esc）";
 "Codec" = "编解码器";
@@ -90,12 +91,14 @@
 "Couldn't save the copy. %@" = "无法保存副本。%@";
 "Couldn't save the original for undo. %@" = "无法保存原项目以供撤销。%@";
 "Custom" = "自定义";
+"Cut the video to a shorter range and compress that copy." = "将视频裁剪为较短的片段并压缩该副本。";
 "Delete Selected…" = "删除所选项目…";
 "Deleted" = "已删除";
 "Delete…" = "删除…";
 "Deselect All" = "取消全选";
 "Deselect all items" = "取消选择所有项目";
 "Done" = "完成";
+"Drag a handle to choose a shorter section." = "拖动滑块以选择较短片段。";
 "Drag to compare" = "拖动以比较";
 "Edited" = "已编辑";
 "Estimated savings" = "预计节省";
@@ -169,6 +172,7 @@
 "Open a Folder" = "打开文件夹";
 "Open a folder…" = "打开文件夹…";
 "One at a time" = "一次一项";
+"Only videos can be trimmed." = "只能裁剪视频。";
 "Opening this folder" = "正在打开此文件夹";
 "Opening your library" = "正在打开照片库";
 "Opening your library…" = "正在打开照片库…";
@@ -244,6 +248,7 @@
 "Select all items that can be compressed" = "选择所有可压缩的项目";
 "Select items over" = "选择大于";
 "Select or deselect all items of this kind" = "选择或取消选择此类别的所有项目";
+"Selected %@ of %@ · ~%@" = "已选 %@（共 %@）· 约 %@";
 "Selected for compression" = "已选入压缩";
 "Shrink large photos and videos." = "缩小大型照片和视频。";
 "Shrinkers couldn't read its history file." = "Shrinkers 无法读取历史记录文件。";
@@ -323,6 +328,10 @@
 "This frees %@. You can recover them from Recently Deleted in Photos for 30 days." = "释放 %@。可在“照片”的“最近删除”中恢复，保留 30 天。";
 "This frees %@. You can recover them from the Trash." = "释放 %@。可从废纸篓恢复。";
 "This version of macOS can't confirm iCloud sync, so the original was kept." = "此版本的 macOS 无法确认 iCloud 同步，因此保留了原项目。";
+"Trim & Compress" = "裁剪并压缩";
+"Trim video" = "裁剪视频";
+"Trim…" = "裁剪…";
+"Trimmed to %@" = "已裁剪至 %@";
 "Undo" = "撤销";
 "Undo Last Replacement" = "撤销上次替换";
 "Undoing…" = "正在撤销…";

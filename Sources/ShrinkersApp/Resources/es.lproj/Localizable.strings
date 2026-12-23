@@ -62,6 +62,7 @@
 "Cancel" = "Cancelar";
 "Checking what changed since your last scan. Nothing is being changed." = "Comprobando qué cambió desde el último análisis. No se está cambiando nada.";
 "Choose a folder to scan for large photos and videos." = "Elige una carpeta para buscar fotos y vídeos grandes.";
+"Choose a trim range that keeps at least 0.5 seconds and removes something." = "Elige un rango que conserve al menos 0,5 segundos y quite algo.";
 "Close" = "Cerrar";
 "Close preview (Esc)" = "Cerrar vista previa (Esc)";
 "Codec" = "Códec";
@@ -90,12 +91,14 @@
 "Couldn't save the copy. %@" = "No se pudo guardar la copia. %@";
 "Couldn't save the original for undo. %@" = "No se pudo guardar el original para deshacer. %@";
 "Custom" = "Personalizado";
+"Cut the video to a shorter range and compress that copy." = "Recorta el video a un tramo más corto y comprime esa copia.";
 "Delete Selected…" = "Eliminar selección…";
 "Deleted" = "Eliminado";
 "Delete…" = "Eliminar…";
 "Deselect All" = "Deseleccionar todo";
 "Deselect all items" = "Deseleccionar todos los elementos";
 "Done" = "Listo";
+"Drag a handle to choose a shorter section." = "Arrastra un control para elegir una sección más corta.";
 "Drag to compare" = "Arrastra para comparar";
 "Edited" = "Editada";
 "Estimated savings" = "Ahorro estimado";
@@ -169,6 +172,7 @@
 "Open a Folder" = "Abrir una carpeta";
 "Open a folder…" = "Abrir una carpeta…";
 "One at a time" = "De una en una";
+"Only videos can be trimmed." = "Solo se pueden recortar videos.";
 "Opening this folder" = "Abriendo esta carpeta";
 "Opening your library" = "Abriendo tu fototeca";
 "Opening your library…" = "Abriendo tu fototeca…";
@@ -244,6 +248,7 @@
 "Select all items that can be compressed" = "Seleccionar todos los elementos que se pueden comprimir";
 "Select items over" = "Seleccionar elementos de más de";
 "Select or deselect all items of this kind" = "Seleccionar o deseleccionar todos los elementos de este tipo";
+"Selected %@ of %@ · ~%@" = "%@ de %@ seleccionados · ~%@";
 "Selected for compression" = "Seleccionado para comprimir";
 "Shrink large photos and videos." = "Reduce fotos y vídeos grandes.";
 "Shrinkers couldn't read its history file." = "Shrinkers no pudo leer su archivo de historial.";
@@ -323,6 +328,10 @@
 "This frees %@. You can recover them from Recently Deleted in Photos for 30 days." = "Libera %@. Puedes recuperarlos en Eliminados recientemente en Fotos durante 30 días.";
 "This frees %@. You can recover them from the Trash." = "Libera %@. Puedes recuperarlos de la papelera.";
 "This version of macOS can't confirm iCloud sync, so the original was kept." = "Esta versión de macOS no puede confirmar la sincronización con iCloud, por lo que se conservó el original.";
+"Trim & Compress" = "Recortar y comprimir";
+"Trim video" = "Recortar video";
+"Trim…" = "Recortar…";
+"Trimmed to %@" = "Recortado a %@";
 "Undo" = "Deshacer";
 "Undo Last Replacement" = "Deshacer el último reemplazo";
 "Undoing…" = "Deshaciendo…";
