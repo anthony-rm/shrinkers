@@ -66,6 +66,12 @@ public protocol OriginalExporting: Sendable {
     func exportOriginal(for asset: AssetSnapshot, into directory: URL) async throws -> ExportedOriginal
 }
 
+/// Optional exporter capability: report an iCloud download before the local
+/// encode starts, so the stage can say what it is waiting for.
+public protocol ExportProgressReporting: AnyObject, Sendable {
+    func setProgressHandler(_ handler: (@Sendable (Double) -> Void)?)
+}
+
 public protocol MediaCompressing: Sendable {
     /// Encode `original` into `outputURL`. The converter decides codec,
     /// bitrate and quality; Core decides the destination and extension.
@@ -966,8 +972,18 @@ public struct ReplacementPipeline: Sendable {
         )
     }
 
-    /// Prepare then replace immediately. Used by tests and by auto-replace
-    /// mode; the interactive flow calls `prepare`, previews, then `replace`.
+    /// The user kept an original that was never encoded. Logged immediately;
+    /// nothing is staged or removed.
+    public func keepOriginal(asset: AssetSnapshot, preset: Preset) -> ItemRunResult {
+        recordKept(
+            asset: asset, preset: preset, estimatedSavingsBytes: 0,
+            sourceBytes: asset.knownByteSize ?? 0,
+            reason: localized("Kept.")
+        )
+    }
+
+    /// Prepare then replace immediately, without a review step. Used by tests
+    /// and pipeline callers; the interactive flow marks Replace, then commits.
     public func process(
         asset: AssetSnapshot,
         preset: Preset,

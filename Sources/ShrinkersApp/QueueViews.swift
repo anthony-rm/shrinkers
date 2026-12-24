@@ -2,6 +2,8 @@ import AppKit
 import ShrinkersCore
 import SwiftUI
 
+/// Progress for the commit run. Each marked item is replaced fail-closed on
+/// its own; Stop after current item leaves the rest marked for a later commit.
 struct CompressingView: View {
     @ObservedObject var model: ShrinkersFlow
 
@@ -44,7 +46,7 @@ struct CompressingView: View {
             HStack {
                 Spacer()
                 Button(model.isStopping ? localized("Stopping…") : localized("Stop after current item")) {
-                    model.stopQueue()
+                    model.stopCommit()
                 }
                 .nativeButton()
                 .controlSize(.large)
@@ -57,9 +59,9 @@ struct CompressingView: View {
     }
 
     private func headline(_ run: RunProgress?) -> String {
-        guard let run else { return localized("Compressing…") }
+        guard let run else { return localized("Replacing…") }
         if run.completed >= run.total { return localized("Finishing up…") }
-        return localized("Compressing %d of %d", min(run.completed + 1, run.total), run.total)
+        return localized("Replacing %d of %d", min(run.completed + 1, run.total), run.total)
     }
 }
 
@@ -110,168 +112,56 @@ struct RunResultRow: View {
     }
 }
 
-struct SummaryView: View {
-    @ObservedObject var model: ShrinkersFlow
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        let summary = model.run?.summary
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                hero(summary)
-                if let summary, !summary.results.isEmpty {
-                    VStack(spacing: 4) {
-                        ForEach(summary.results) { result in
-                            RunResultRow(result: result)
-                        }
-                    }
-                    .padding(18)
-                    .nativeGlassCard(cornerRadius: 14)
-                }
-                if let warning = summary?.historyWarnings.first {
-                    Text(warning)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                if let message = model.undoMessage {
-                    Text(message)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding(.horizontal, 36)
-            .padding(.top, 22)
-            .padding(.bottom, 20)
-            .frame(maxWidth: .infinity)
-        }
-        .navigationTitle(summary?.stoppedEarly == true ? localized("Stopped early") : localized("Compression complete"))
-        .navigationSubtitle(countLine(replaced: summary?.replacedCount ?? 0, kept: summary?.keptCount ?? 0))
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            bottomBar(summary)
-        }
-    }
-
-    private func hero(_ summary: RunSummary?) -> some View {
-        let replaced = summary?.replacedCount ?? 0
-        let kept = summary?.keptCount ?? 0
-        let note: String
-        if replaced > 0 {
-            note = model.sourceIsFolder
-                ? localized("Originals moved to the Trash.")
-                : localized("Originals are in Recently Deleted, recoverable for 30 days.")
-        } else if kept > 0 {
-            note = localized("Every original was kept.")
-        } else {
-            note = localized("Nothing was processed.")
-        }
-        return VStack(alignment: .leading, spacing: 5) {
-            Text("Space freed")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            Text(DisplayFormat.bytes(summary?.savedBytes ?? 0))
-                .font(.system(size: 44, weight: .semibold, design: .rounded))
-                .monospacedDigit()
-                .nativeNumericTextTransition()
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: summary?.savedBytes)
-            Text(note)
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-        }
-        .padding(22)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .nativeGlassCard(cornerRadius: 16)
-    }
-
-    private func bottomBar(_ summary: RunSummary?) -> some View {
-        let showsOpenPhotos = !DemoMode.isActive && !model.sourceIsFolder && (summary?.replacedCount ?? 0) > 0
-        let showsUndo = model.canUndoLastReplacement
-        return HStack(spacing: 10) {
-            if showsOpenPhotos || showsUndo {
-                HStack(spacing: 10) {
-                    if showsOpenPhotos {
-                        Button {
-                            openPhotos()
-                        } label: {
-                            Label(localized("Open Photos"), systemImage: "photo.on.rectangle")
-                        }
-                        .nativeBarButton()
-                    }
-                    if showsOpenPhotos && showsUndo {
-                        Divider().frame(height: 20)
-                    }
-                    if showsUndo {
-                        Button {
-                            Task { await model.undoLastReplacement() }
-                        } label: {
-                            Label(localized("Undo Last Replacement"), systemImage: "arrow.uturn.backward")
-                        }
-                        .nativeBarButton()
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 5)
-                .nativeGlassBar(cornerRadius: 22)
-            }
-            Button {
-                Task { await model.rescan() }
-            } label: {
-                Label(localized("Scan again"), systemImage: "arrow.clockwise")
-            }
-            .nativeProminentButton()
-            .controlSize(.large)
-        }
-        .padding(.horizontal, 24)
-        .padding(.bottom, 14)
-        .padding(.top, 4)
-        .frame(maxWidth: .infinity)
-    }
-
-    private func countLine(replaced: Int, kept: Int) -> String {
-        if replaced == 0, kept == 0 { return localized("No items processed") }
-        if kept == 0 {
-            return replaced == 1 ? localized("1 item replaced") : localized("%d items replaced", replaced)
-        }
-        if replaced == 0 {
-            return kept == 1 ? localized("1 item kept") : localized("%d items kept", kept)
-        }
-        return localized("%d replaced · %d kept", replaced, kept)
-    }
-
-    private func openPhotos() {
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Photos") else {
-            return
-        }
-        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
-    }
-}
-
+/// One disclosure summary just before a commit that includes edited items.
 struct EditedDisclosureView: View {
     @ObservedObject var model: ShrinkersFlow
 
     var body: some View {
-        let count = model.editedDisclosureItemCount
-        let focused = model.editedDisclosureIsFocusedReplacement
+        let items = model.editedDisclosureItems
         VStack(spacing: 14) {
             Image(systemName: "exclamationmark.triangle")
                 .font(.system(size: 30, weight: .light))
                 .foregroundStyle(.orange)
-            Text(focused
-                ? localized("This item has edits")
-                : (count == 1 ? localized("1 selected item has edits") : localized("%d selected items have edits", count)))
+            Text(items.count == 1
+                 ? localized("1 item marked Replace has edits")
+                 : localized("%d items marked Replace have edits", items.count))
                 .font(.headline)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(items) { asset in
+                        HStack(spacing: 8) {
+                            Image(systemName: asset.kind.symbolName)
+                                .foregroundStyle(.secondary)
+                                .frame(width: 18)
+                            Text(DisplayFormat.mediaTitle(for: asset))
+                                .font(.callout)
+                            Spacer(minLength: 8)
+                            Text(DisplayFormat.bytes(asset.knownByteSize ?? 0))
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+            }
+            .frame(maxHeight: 160)
+            .nativeGlassCard(cornerRadius: 10)
             Text("Replacing an edited item removes its unedited original and Photos' revert ability. The copy keeps the edited look.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: 360)
+                .frame(maxWidth: 380)
             HStack(spacing: 12) {
-                Button("Cancel") {
+                Button(localized("Cancel")) {
                     model.cancelEditedDisclosure()
                 }
                 .nativeButton()
                 .keyboardShortcut(.cancelAction)
-                Button(focused ? localized("Replace Original") : localized("Replace Edited Items")) {
-                    Task { await model.confirmEditedDisclosureAndStart() }
+                Button(items.count == 1
+                       ? localized("Replace 1 item")
+                       : localized("Replace %d items", items.count)) {
+                    Task { await model.confirmEditedDisclosureAndCommit() }
                 }
                 .nativeProminentButton()
                 .keyboardShortcut(.defaultAction)
@@ -279,7 +169,7 @@ struct EditedDisclosureView: View {
             .padding(.top, 4)
         }
         .padding(28)
-        .frame(width: 420)
+        .frame(width: 460)
     }
 }
 

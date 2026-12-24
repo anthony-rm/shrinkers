@@ -42,6 +42,15 @@ enum PresetCopy {
     }
 }
 
+enum CommitCopy {
+    static func notice(_ summary: CommitSummary) -> String {
+        let freed = DisplayFormat.bytes(summary.freedBytes)
+        return summary.replacedCount == 1
+            ? localized("Replaced 1 original · freed %@", freed)
+            : localized("Replaced %d originals · freed %@", summary.replacedCount, freed)
+    }
+}
+
 enum DeletionCopy {
     static func title(for items: [AssetSnapshot], isFolder: Bool) -> String {
         let count = items.count
@@ -165,7 +174,7 @@ enum DisplayFormat {
     static func projectedLine(for asset: AssetSnapshot, preset: Preset, overrides: EncodingOverrides = .none) -> String {
         guard let size = asset.knownByteSize else { return localized("Not estimated") }
         if asset.kind == .livePhoto {
-            return asset.hasAdjustments ? localized("Skipped") : localized("Preview to choose")
+            return asset.hasAdjustments ? localized("Skipped") : localized("Convert or compress")
         }
         guard let saving = SavingsEstimator.estimatedSavings(for: asset, preset: preset, overrides: overrides) else {
             return localized("No estimate")

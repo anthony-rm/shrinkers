@@ -1,5 +1,14 @@
 # v1 implementation notes
 
+> **Partially superseded.** The review experience in this document — the batch
+> Preview screen, per-item "Preview Compressed", bulk selection, auto-replace,
+> the post-run summary screen, `PreparedRun.json` and parallel compressions —
+> was replaced by the single-stage review workspace described in
+> [`review-redesign.md`](review-redesign.md). The replacement sequence
+> (stage/verify/replace), verification gates, undo, history, Live Photos,
+> trimming, encoder targets, caching, localization and demo notes below still
+> describe the app.
+
 Decisions taken while building v1, recorded before shipping because they fill
 gaps left open by `docs/intent/shrinkers-intent.md`.
 
@@ -30,40 +39,21 @@ The default flow is multi-step and fail-closed at every step.
    (metadata, original facts, copy facts, sizes, URLs). No Photos asset has
    been created or deleted; no history entry exists yet.
 
-### 2. Preview — the user sees the result first
+### 2. Review — Compress, compare, decide
 
-There are two entry points to the same before/after comparison:
+This step was redesigned; see [`review-redesign.md`](review-redesign.md).
+`ReplacementPipeline.prepare` (stage) is unchanged and writes only to a
+staging folder. Around it, the flow is now: **Compress** stages the focused
+item (iCloud download progress, if any, then encode) and shows the
+side-by-side comparison; **Keep** records persistent keep memory with no
+encoding; **Replace** marks the staged copy; one commit runs `replace` for
+every marked item. Staged copies for items marked Replace are kept until the
+commit; undecided items release theirs when focus moves. The batch Preview
+screen, per-item "Preview Compressed", "Keep all / Replace all remaining",
+the auto-replace setting, the post-run summary screen and `PreparedRun.json`
+are gone.
 
-- **Main screen (primary, single item).** With an item focused in the report
-  workspace, **Preview Compressed** runs `prepare` for that item into a
-  `Staging/Preview-<UUID>` folder (nothing is written to the library) and the
-  stage swaps from the original preview to `BeforeAfterComparison` plus the
-  verified-facts strip, with **Keep Original** / **Replace Original** in the
-  footer. `prepareFocusedPreview()` publishes `focusedPreview`; changing focus,
-  settings or source, rescanning, deleting, or starting the batch queue
-  discards it (a silent staging cleanup, no history entry). `keepFocusedPreview()`
-  records `kept` ("Kept after preview.") and cleans staging. `replaceFocusedPreview()`
-  runs the same fail-closed `replace` as the queue, requiring the edited-item
-  disclosure when `hasAdjustments` is set; on success the report replaces the
-  old snapshot with the new copy snapshot (`copyIdentifier`, `copyBytes`,
-  copy UTI, favorite/hidden kept, `.keep` decision), moves focus to the next
-  ranked item, and shows **Saved …**. On failure the original stays, the staged
-  copy is removed, and the kept reason appears under the stage.
-- **Batch preview screen.** `PreviewView` shows the original and the compressed
-  copy side by side for the prepared queue, with one item at a time, plus the
-  verified facts and the real saving. Images are
-drawn by `ZoomCanvasView` (centered fit; pinch, ⌥/⌘-scroll or double-click to
-zoom; drag to pan when zoomed). Videos use `AVPlayerView` in each pane. The
-user chooses **Keep Original** (staged copy deleted, original untouched,
-history records `kept` with reason "Kept after preview.") or **Replace
-Original** (runs `replace`). "Keep all remaining" / "Replace all remaining"
-apply the choice to the rest of the prepared queue. The run is persisted after
-every prepared item and every preview decision in
-`Application Support/Shrinkers/PreparedRun.json` (see "Prepared-run
-persistence" below), so quitting during preparation or preview does not throw
-away completed encodes.
-
-### 3. Replace (`ReplacementPipeline.replace`) — only after approval
+### 3. Replace (`ReplacementPipeline.replace`) — only after commitment
 
 6. Import the copy as a new Photos asset (`PHAssetCreationRequest`) carrying
    creation date, location, favorite, hidden and album membership. If the
@@ -86,22 +76,14 @@ away completed encodes.
 
 Any failure before step 11 keeps the original, removes a copy this run created
 (and the backup), cleans the staging folder and records the readable reason
-in the history and the summary.
+in the history and the report.
 
 ### Edited items
 
 The copy encodes the current (edited) rendering. Replacing removes the
-unedited original and Photos' revert ability, so the queue refuses to start
-while any selected item has edits until the user confirms a dedicated
-disclosure sheet. This happens before preparation; the preview still shows
-the item so the user can keep it.
-
-### Auto-replace (power-user override)
-
-Compression Settings has "Replace without preview" (default off). When on,
-prepare is followed directly by replace for each item, with the same gates.
-Stop-after-current works through both stages. History still records backups
-so undo remains available.
+unedited original and Photos' revert ability, so a commit run that contains
+edited items marked Replace stops on one disclosure sheet listing them; the
+run starts only after the user confirms it.
 
 ## iCloud sync confirmation gate
 
@@ -127,11 +109,11 @@ this for the UI, and is injected into `ShrinkersFlow` (default
 `.current`). For a Photos source without replacement support,
 `ShrinkersFlow.photosReplacementBlockedReason` is non-nil: the onboarding
 start screen and the report show an `InlineNotice`, the Compress and Replace
-buttons (batch preview, main-window stage, auto-replace toggle) are disabled
-with the reason in their help text, and `startQueue`, `approvePreview...` and
-`replaceFocusedPreview` refuse defensively. Folder sources are never blocked.
-`CapabilitiesTests` covers the version threshold, the blocked queue, the
-blocked focused replacement (no Photos copy is created) and the folder
+buttons (main-window stage, bottom bar) are disabled with the reason in their
+help text, and `markFocusedForReplacement` and `requestCommit` refuse
+defensively. Folder sources are never blocked.
+`CapabilitiesTests` covers the version threshold, the blocked commit (no
+Photos copy is created), the blocked focused replacement and the folder
 exemption.
 
 ## History and undo
@@ -237,7 +219,9 @@ when the downscale is active.
   files is selected (persisted as `downscale4KTo1080p` in `EncodingOverrides`,
   old settings decode it as false; it also counts as a non-default override so
   "Reset to Presets" clears it and the report shows the Custom badge).
-- "Replace without preview" bypasses the preview screen (default off).
+- Photo output format: HEIC (default), JPEG or original format — `photoFormat` in
+  `CompressionSettings`, editable in Compression Settings; changing it mid-review
+  discards staged copies and Replace marks.
 
 The report shows a quiet "Custom" badge whenever overrides differ from the
 preset defaults. "Reset to Presets" restores defaults and clears the toggle.
@@ -384,19 +368,12 @@ prepares in 7.2 s (~1.4 s/item, metadata included). Concurrent video encodes
 were measured and rejected: two encodes together took 32.6 s versus 33.3 s
 sequential (the hardware encoder is already saturated).
 
-### Prepared-run persistence
+### Prepared-run persistence (removed)
 
-`PreparedRun.json` stores the active run directory, planned count, remaining
-`PreparedItem`s and results; it is rewritten after every prepared item, after
-every preview decision and after every auto-replace step, and deleted when the
-run finishes or is discarded. On launch `resumeIfPossible()` restores the
-preview queue directly when the staged original and copy files still exist
-(no scan, no re-encode); `replace` still re-checks the live original so a
-library change keeps the original. Staging folders that do not belong to the
-restored run are removed at launch and before each new run, so interrupted
-runs no longer leave hundreds of megabytes behind. `HistoryLog` keeps its
-decoded entries in memory keyed by file size/mtime, so batch appends avoid
-re-reading the whole log each time.
+`PreparedRun.json` and `PreparedRunStore` are gone with the batch queue: the
+review workspace stages one item at a time and keeps only Keep marks (in
+`ReviewSession.json`, keyed by library fingerprint) across sessions. Items
+marked Replace keep their staged copy only for the life of the process.
 
 ### Scan progress and ETA
 
@@ -432,8 +409,8 @@ and are validated against the English keys when adding strings.
 
 Main workspaces fill the window instead of a fixed content cap: the report
 workspace has no `maxWidth`, its review column scales to 28% of the available
-width clamped to 320–420 points and the preview stage takes the rest; the
-batch preview drops the old 1240-point cap, the summary drops 1060, and the
+width clamped to 320–420 points and the stage takes the rest; the comparison
+window has no content cap, and the
 compressing screen drops 760 (progress bar capped at 520, results list fills).
 Onboarding stays a centered hero column (620/520 points) and sheets keep their
 compact modal widths. Checked live at the 920×640 minimum (header controls stay
@@ -445,28 +422,27 @@ to 420 points, preview fills the remainder).
 All chrome routes through `Sources/ShrinkersApp/NativeControls.swift` and
 uses macOS 26+ SDK styles with the macOS 13–15 bordered/material fallbacks:
 
-- **Top bar is a real window toolbar.** `ReportView`, the standard
-  `PreviewView` and `SummaryView` use `.navigationTitle` + `.navigationSubtitle`
-  (two-line title block next to the traffic lights) and trailing
-  `.toolbar` items. Report toolbar: enlarged segmented preset
+- **Top bar is a real window toolbar.** `ReportView` uses `.navigationTitle` +
+  `.navigationSubtitle` (two-line title block next to the traffic lights) and
+  trailing `.toolbar` items: enlarged segmented preset
   (`.controlSize(.extraLarge)` on 14+, `.large` before, `.callout.weight(.medium)`),
-  Photos format menu, icon-only settings button; the preset detail moved to
-  the preset picker's `.help`. Preview toolbar shows Edited/Favorite/preset
-  as secondary text; Summary toolbar shows completion state/count as the
-  native window title/subtitle. No fake custom header bar remains.
+  an icon-only settings button, and the preset detail in the preset picker's
+  `.help`. The photo-format picker now lives in Compression Settings; the
+  comparison window and the progress screen carry their own bars. No fake
+  custom header bar remains.
 - **Bottom bars are floating glass clusters plus a separate primary pill.**
   `.nativeGlassBar(cornerRadius:)` renders a `.glassEffect(.regular, in:)`
   capsule on macOS 26+ (regular material + hairline + shadow before) and
   `.nativeBarButton()` keeps secondary actions as borderless text/icon buttons
   inside it (no glass-on-glass nesting). The primary action
   (`.nativeProminentButton().controlSize(.large)`) sits beside the cluster.
-  Report: cluster `[selection summary | Delete…]`, primary `Compress N items`.
-  Preview (standard + full-screen): cluster `[Item x of y | Keep/Replace all
-  remaining | Keep Original]`, primary `Replace Original`; full-screen top bar
-  is the same glass cluster with Close. Summary: cluster `[Open Photos | Undo
-  Last Replacement]` + primary `Scan again`. Compressing floats its Stop
-  button bottom-trailing. Bottom bars are attached with `.safeAreaInset` and
-  use a transparent window background, not `.bar` + `Divider()`.
+  Report: cluster `[Item x of y | Delete…]`, primary `Replace N originals ·
+  free X` (also the disabled "Replace" until something is marked).
+  Comparison window: cluster `[← → | Keep | Compress]`, primary `Replace`;
+  its top bar is a glass cluster `[x of y | title | Close]`. Compressing
+  floats its Stop button bottom-trailing. Bottom bars are attached with
+  `.safeAreaInset` and use a transparent window background, not `.bar` +
+  `Divider()`.
 - **Buttons**: `.nativeProminentButton()` → `.glassProminent` (macOS 26+) /
   `.borderedProminent`; `.nativeButton()` → `.glass` / `.bordered`;
   `.nativeIconButton()` → `.glass` circle / bordered circle from 14+;
@@ -477,80 +453,37 @@ uses macOS 26+ SDK styles with the macOS 13–15 bordered/material fallbacks:
   confirmation alert (no red-tinted toolbar buttons). Primary CTAs carry SF
   Symbol icons (`eye`, shrink arrows, trash, undo, refresh) where they add
   meaning; decision buttons stay text-only.
-- **Interactive elements**: row selection is a native macOS checkbox
-  (`Toggle` + `.toggleStyle(.checkbox)`) with hover highlight and a neutral
-  focus-row wash (accent reserved for compression selection); category cards
-  keep interactive glass with square checkmark/minus/empty indicators;
-  All / None / Invert are borderless accent text buttons; list dividers are
-  inset and softened. Hover only changes the row fill/stroke.
+- **Interactive elements**: items carry no checkbox — a click focuses the row,
+  with a hover highlight and a neutral focus-row wash (accent reserved for
+  the Replace mark and kind filter); kind cards are clickable glass cards
+  with a circle/check indicator; the "Show kept" toggle is a native checkbox;
+  list dividers are inset and softened. Hover only changes the row
+  fill/stroke.
 - **Liquid Glass surfaces**: `.nativeGlassCard(cornerRadius:interactive:)` and
   `.nativeGlassPill()` use `.glassEffect(.regular, in:)` on macOS 26+
   (interactive for clickable cards) and `.regularMaterial` before, with a
-  subtle lift shadow on cards. Applied to savings/summary/review/preview
-  panels, category cards, badges, preview header chips, comparison labels,
+  subtle lift shadow on cards. Applied to savings/review
+  panels, kind cards, badges, stage header chips, comparison labels,
   video/zoom chrome and history/result rows. Onboarding CTAs are glass buttons
   sharing the 12-point shape; comparison overlay chrome uses glass pills with
   borderless buttons and the system slider.
-- **Motion**: `nativeNumericTextTransition()` on savings/space-freed/selection
-  summary figures, `nativeSymbolReplaceTransition()` on category indicators,
+- **Motion**: `nativeNumericTextTransition()` on savings/commit/space-freed
+  figures, `nativeSymbolReplaceTransition()` on card indicators,
   spring phase transitions, fade/scale for the Compressing overlay and
-  fade for prepared preview content; all respect Reduce Motion. Row hover
+  fade for comparison content; all respect Reduce Motion. Row hover
   uses a short easeOut.
 - Native pickers, menus, toggles, sliders, alerts, sheets, context menus and
   menu-bar commands are untouched.
 
-## Main-window preview
+## Main-window review (superseded)
 
-The report opens as a workspace: header, savings, compact per-kind cards,
-a thumbnail list on the left (`ReviewColumn`/`ItemRow`) and a large preview
-stage (`AssetPreviewStage`) on the right. `ShrinkersFlow.focusedAsset` defaults
-to the largest item and follows row clicks (`focus(on:)`). The stage shows the
-original; once **Preview Compressed** prepares a `focusedPreview` for that
-item, the same stage is the before/after comparison (shared
-`PreparedFactsStrip`, zoom/pan divider, sync video) with Keep/Replace Original.
-Nothing writes to the library until Replace Original. Staged previews for
-focus/settings changes or a new scan are deleted immediately; an in-flight
-encode notices the bumped `focusedPreviewGeneration` and removes its folder
-when it returns. A leftover `Preview-*` folder from a quit is swept by
-`cleanStaleStaging` at launch.
-
-- Photos source: `PhotoKitPreviewLoader` (ShrinkersPhotoKit, AppKit allowed for
-  `NSImage` like Keepers) requests a 2400 px fit image or a 1600 px cache-less
-  thumbnail via `PHImageManager`, and a playable `AVAsset` via
-  `requestAVAsset(forVideo:)`; results are memory-cached (160 MB). Read-only;
-  PhotoKit may fetch iCloud-optimized bytes when an item is viewed (never
-  during the scan itself). Video poster + asset load in parallel; a missing
-  asset falls back to the poster or a "Preview unavailable" label.
-- Folder source: local file path from `AssetSnapshot.localIdentifier`,
-  downsampled with ImageIO for stage/thumbnails, `AVPlayerView` for video.
-- Demo: `DemoMode.previewFile(for:)` generates synthetic JPEG/MOV fixtures in
-  the demo temp directory.
-- Autoplay: `VideoPreviewItemView` (PhotoKit) and `VideoPreviewView(url:autoPlay:)`
-  (folder/demo, `autoPlay: true` from the stage) call `AVPlayer.play()` when a
-  video loads or the focused item changes. Playback runs once and then stops
-  at the end; manual pause is respected on SwiftUI updates. The side-by-side
-  review panes keep manual playback so original/compressed audio does not
-  overlap.
-
-Numbers: on the reference library, a 2400 px preview loads in ~0.25 s (first
-request), a cached re-request in ~0.0001 s, and a 92 s video's `AVAsset` loads
-in ~0.08 s. Focus transitions are covered by `FocusTests` in Core.
-
-## Bulk selection
-
-`ShrinkersFlow.selectAll()`, `deselectAll()`, `invertSelection()` and
-`toggleSelection(of: kind)` apply one batched decision update to selectable
-items only (Live Photos, unknown sizes and skipped media are untouched),
-persist the session once, and leave the preview focus alone. `selectionState(for:)`
-returns `unavailable / none / partial / all` so the category cards can act as
-select-all toggles with a check/minus/empty indicator. The review column has
-**All / None / Invert** buttons; Edit-menu commands bind ⌘A, ⇧⌘A and ⌥⌘A.
-Nothing is selected when a scan opens: the implicit threshold defaults to
-`nil`, so the user opts in items (row checkbox, category card, **All**, menu
-command). An explicitly set threshold can still select items over that cutoff;
-explicit `.keep` / `.compress` decisions always win. **None** writes explicit
-`.keep` decisions for every selectable item. Covered by `BulkSelectionTests` in
-Core.
+The report workspace is now the single review surface; see
+[`review-redesign.md`](review-redesign.md). The left column holds the savings
+panel, the three kind cards (click to filter the list to one kind) and the
+largest-items list at one shared width; the focused stage fills the rest.
+Navigation: ↑/↓ or ←/→, clicking a row, or the hooked stage; deciding
+advances to the next undecided item. There is no check-box pre-selection and
+no All / None / Invert row.
 
 ## Deleting unwanted items
 
@@ -561,18 +494,16 @@ Deletion reuses the existing `PhotosReplacing.deleteOriginals` seams:
 `FileManager.trashItem`. No direct file deletion ever targets a Photos
 library.
 
-- Entry points: the report bottom bar **Delete…** acts on the selected
-  (compression-eligible) items; the preview stage footer **Delete…** and each
-  row's context menu act on that single item, so Live Photos, skipped and
-  unknown-size items can be deleted too. Edit → **Delete Selected…** (⌫) maps
-  to the selected items.
+- Entry points: the stage footer **Delete…** and each row's context menu act
+  on that single item, so Live Photos, skipped and unknown-size items can be
+  deleted too. Edit → **Delete Focused Item…** acts on the focused item.
 - `ShrinkersFlow.requestDeletion(of:)` only stages `pendingDeletion` and shows
   the confirmation alert; nothing is removed until `confirmDeletion()`.
   The alert states item count, freed bytes and recovery location
   (Recently Deleted in Photos / Trash). Cancel clears the stage.
-- On success, the in-memory report drops the deleted identifiers, decisions
-  and focus move to the next item, and the session is persisted. The scan
-  token changes on the Photos side, so the next reopen refreshes
+- On success, the in-memory report drops the deleted identifiers and their
+  failure records, focus moves to the next item, and keep marks persist. The
+  scan token changes on the Photos side, so the next reopen refreshes
   incrementally; the stale cache cannot claim the deleted items still exist.
 - Each deleted item is appended to History as a `.deleted` entry with reason
   `Moved to Recently Deleted.` / `Moved to the Trash.`; `HistoryTotals`
@@ -582,28 +513,30 @@ library.
 - Partial/total failures and thrown errors leave surviving items in the
   report, keep their history unchanged, and surface a failure alert; a
   successful partial deletion keeps the failed items visible.
-- `--demo-delete` sets the default threshold explicitly and opens the
-  confirmation for that selection. Covered by `DeleteTests` in Core.
+- `--demo-delete` focuses an item and opens the confirmation for it. Covered
+  by `DeleteTests` in Core.
 
 ## Live Photos
 
-Unedited Live Photos are handled one at a time in the main-window stage;
-bulk selection still skips them and the report labels them "Preview to
-choose". Focused stage footer shows **Convert to Still** and **Compress Live
-Photo**. Each opens a sheet with **Original Photo** / **Motion Frame**:
+Unedited Live Photos enter the walk and are handled on the stage: the footer
+shows **Convert to Still** and **Compress Live Photo**. Each opens a sheet
+with **Original Photo** / **Motion Frame**:
 Motion Frame plays and scrubs the paired `.pairedVideo` resource in AVPlayer
 (`PhotoKitPreviewLoader.liveMotionURL` writes it to a temp cache on focus;
 the demo uses a generated clip); the current time becomes
-`LivePhotoPlan.stillFrameTime`. **Preview** calls
-`flow.prepareFocusedLivePreview(action:stillFrameTime:)`, staging a verified
-copy without touching Photos; **Keep Original** / **Replace Original** follow
-the normal gate. Edited Live Photos are skipped everywhere.
+`LivePhotoPlan.stillFrameTime`. Choosing an action calls
+`flow.chooseLivePhotoAction(_:stillFrameTime:)`, which rewrites the item's
+planned output and re-encodes it before showing the comparison; **Keep** and
+**Replace** follow (Replace marks the copy for the next commit). The variant
+persists for the item for the session and clears on a preset or photo-format
+change, a new scan or a source change. Edited Live Photos are skipped
+everywhere.
 
 - **Core plan and draft.** `LivePhotoAction` / `LivePhotoPlan` live in
   `LivePhoto.swift`. `ExportedOriginal` carries optional paired-video URL,
   type and size (byteSize is still+motion); `PreparedDraft` / `PreparedItem`
   add optional `outputKind`, `livePhotoAction`, `livePhotoStillFrameTime`,
-  `copyMotionURL` with defaults so older prepared runs still decode.
+  `copyMotionURL` with defaults so variant-less items still decode.
   `MediaCompressing.compressLivePhoto`, `CopyVerifying.verifyLivePhoto` and
   `PhotosReplacing.verifyOutputKind` are protocol requirements with
   fail-closed defaults; existing test doubles/exporter conformers keep
@@ -656,60 +589,17 @@ the normal gate. Edited Live Photos are skipped everywhere.
   edited refusal, and undo-pair backup. `--demo-live` focuses the demo Live
   Photo stage.
 
-## Compressed preview comparison and full-screen mode
+## Comparison and comparison window (superseded)
 
-The compressed-copy preview is a single before/after canvas
-(`BeforeAfterComparison` in ComparisonView.swift) instead of two panes:
-
-- `ComparisonCanvasView` hosts two CALayers (original, compressed) with the
-  same zoom/pan transform and masks split at `divider`; dragging the SwiftUI
-  centre handle changes the divide. Images are loaded through ImageIO (max
-  4096 px, orientation applied); videos use two `AVPlayerLayer`s. The
-  original is the clock and audible; the compressed player is muted and
-  re-synced when drift exceeds 180 ms. Both autoplay when an item appears.
-- Chrome: Original / Compressed labels (with % saved), pinch/⌥/⌘-scroll,
-  smart-magnify and double-click zoom (fit ↔ actual pixels), drag to pan when
-  zoomed, plus −/fit/100%/+ buttons; for videos a play/pause button, time
-  labels and scrubber (pause during drag, resume on release). The same chrome
-  is used in the standard screen and the full-screen overlay.
-- **Inspection aids for visually transparent compression.** A photo at
-  Balanced (HEIC quality 0.80) can look identical in the fit-scale split: the
-  demo 8K-labelled staging pair measured 43,098 B (original JPEG) → 10,977 B
-  (copy HEIC) with PSNR 37.7 dB and mean absolute channel difference 0.73/255,
-  so the wipe has little to show without zooming. The **Difference** toggle
-  (photos only) draws the per-pixel absolute difference of the two upright
-  THUMBNAIL-scale images in sRGB, amplified ×32 on black, labelled
-  `Difference ×32`, and hides the divider/labels; it caches per item and
-  resets when the comparison identity changes. The **100%** button asks the
-  canvas to zoom to native-pixel scale (`actualZoom` from source dimensions and
-  backing scale); hover/ help labels explain both. Staged files themselves
-  differ (`original.jpg` vs `copy.heic`), so the mode is a readability fix, not
-  a data-path fix.
-- `ShrinkersFlow.previewViewedIndex` moves over remaining prepared items
-  (`previewFocusPrevious/Next`) and jumps to the first item of another media
-  kind (`previewFocusPreviousKind/NextKind`). `keepPreviewViewed` /
-  `approvePreviewViewed` decide the viewed item; deciding ahead of the queue
-  cursor first moves that one item to the cursor so the sequential pipeline
-  and existing `approvePreviewCurrent` paths stay intact.
-- `previewFullscreen` switches `PreviewView` into the Keepers-style dark
-  full-window overlay: top bar with "N of M" and Close, the same comparison
-  canvas with zoom/play controls, and Keep Original / Replace Original (plus
-  keep/replace all remaining). Return/Enter toggles the overlay, Esc closes,
-  Space toggles video playback, Left/Right navigate items, Up/Down jump
-  between media kinds, and horizontal trackpad swipes move previous/next.
-  Key handling uses the macOS 13 `KeyDownBridge` local monitor (no
-  `.onKeyPress`); `Replace Original` no longer claims the Return key.
-- Demo flags `--demo-preview-photo`, `--demo-preview` and
-  `--demo-preview-fullscreen` make the standard/full-screen batch states
-  launchable without Photos; `--demo-focused-preview` prepares the compressed
-  preview for a photo in the main-window stage (no replacement). `--demo-live`
-  focuses the demo Live Photo. Core
-  navigation/decision ordering is covered by `PreviewNavigationTests`; the
-  main-stage prepare/keep/replace/disclosure/invalidation paths are covered by
-  `FocusedPreviewTests`. Video previews hold the `AVAsset` and give each
-  `AVPlayer` a fresh `AVPlayerItem`: reusing one `AVPlayerItem` across players
-  throws in the display cycle (it crashed when a preset change dismissed the
-  video comparison back to the original preview).
+Comparison stays side by side — original left, compressed right — with
+synced zoom/pan (photos: pinch, ⌥/⌘-scroll, double-click, drag, 100%,
+Difference ×32) and synced playback (videos: play/pause, scrubber, time).
+The stage shows it once a verified copy exists; ⇧⌘F or the stage's expand
+button opens it in a separate comparison window (macOS 13 has no
+`dismissWindow`, so the window is an owned `NSWindow`) that mirrors Compress,
+Keep, Replace and previous/next and shares focus and closing with the main
+window. The old full-window preview overlay and the batch preview screen are
+gone.
 
 ## First-launch home
 
@@ -718,7 +608,7 @@ headline ("Shrink large photos and videos."), a material example card showing
 a 4K clip shrinking from 480 MB to ~54 MB at Balanced (88% smaller), two
 equal-width actions (green **Scan my library** primary, neutral **Open a
 folder…** secondary), and a single reassurance line with a shield icon:
-"Nothing changes until you approve each copy." The backdrop is the window
+"Nothing changes until you replace." The backdrop is the window
 background with two soft radial brand/accent washes. Denied Photos access
 shows the same visual language with a lock tile and **Open System Settings**.
 The previous tagline, explanatory paragraph and "Free and open source" footer
@@ -730,8 +620,9 @@ real actions. Covered visually in English and French live captures.
 `--demo` uses an in-memory library and generated real media (JPEG photos,
 short H.264 video) so the preview truly zooms and plays without Photos. Scene
 flags: `--demo-onboarding`, `--demo-history`,
-`--demo-settings`, `--demo-disclosure`, `--demo-preview`,
-`--demo-preview-photo`, `--demo-compress`, `--demo-snapshot <dir>`.
+`--demo-settings`, `--demo-disclosure`, `--demo-delete`, `--demo-live`,
+`--demo-compress`, `--demo-compare`, `--demo-keep`, `--demo-commit`,
+`--demo-compare` (opens the comparison window), and `--demo-snapshot=<dir>`.
 
 ## Photo downscaling to 12 MP (v1.1)
 
@@ -755,27 +646,12 @@ cover the target math, preset gating, estimator, legacy decoding, draft
 flags, the real HEIC encode (dimensions, full decode, GPS/orientation,
 verifier accept/reject) and the untouched cases.
 
-## Parallel compressions (v1.1)
+## Parallel compressions (removed)
 
-`CompressionSettings.maxConcurrentCompressions` (1...4, default 1, clamped on
-init/load/decode; stale settings without the key decode as 1) is persisted
-with the other compression settings and shown in Compression Settings as
-**Parallel compressions** (`One at a time` … `4 at a time`).
-
-- `maxConcurrentCompressions == 1` keeps the original sequential path
-  (`prepareSequentially`): one encode at a time and the next encode overlaps
-  the previous full-decode verification.
-- Values above 1 use `prepareInParallel`: a task group keeps up to K items
-  in flight, each running its own `prepareDraft` → `verify`; results are
-  absorbed in selection order and persisted after every absorbed item, so
-  the preview queue keeps its order. The progress screen shows the most
-  recently started item. Stopping stops starting new items and lets the
-  in-flight ones finish; replacement stays sequential on every path.
-  Measured earlier concurrent video encodes on the same hardware encoder
-  gain little; parallel runs mainly help batches of photos. `ParallelCompressionTests`
-  proves the sequential default (`maxActiveCompressions == 1`), that limit 2
-  overlaps two encodes, selection order is preserved, and settings
-  decode/clamp/persist safely.
+With only the focused item encoding at a time there is nothing for the
+setting to control, so the setting and its store keys were removed;
+`CompressionSettings` now holds the encoding overrides and the photo output
+format only.
 
 ## Video trimming
 
@@ -783,32 +659,37 @@ A regular video in the focused stage can be trimmed before replacement.
 `TrimRange` (Core) is an intersected, millisecond-rounded slice of the
 timeline: at least 0.5 s, strictly shorter than the source
 (`resolved(forTotalDuration:)`). `SavingsEstimator` scales projections and
-savings by the kept fraction; `canTrimFocusedAsset` is true only for regular
-videos of at least one second with no staged preview. `prepareTrimmedFocusedPreview`
+savings by the kept fraction; `canTrimFocusedAsset` is true for regular
+videos of at least one second. `trimFocused(range:)`
 sends the range through `ReplacementPipeline.prepareDraft` → `compress(trimRange:)`
 → `prepare(trimRange:)`: `VideoTranscoder` limits the `AVAssetReader` with
 `timeRange` and starts the `AVAssetWriter` session at the slice start, so the
 copy begins at zero and keeps the source dims/audio/metadata. `PreparedDraft`
-and `PreparedItem` carry the resolved `TrimRange` (optional, so persisted runs
-decode as nil); verification receives `expectedDuration` through the 6-arg
+and `PreparedItem` carry the resolved `TrimRange` (optional, so an item
+without a trim decodes as nil); verification receives `expectedDuration`
+through the 6-arg
 `CopyVerifying.verify` and `VerificationRules.failures`, so duration is checked
 against the chosen slice rather than the full original. Photos and Live Photos
 with a range are kept with a reason before any encode. The focused stage shows
 the trim sheet (`VideoTrimSheet`, custom two-handle bar whose handle drags
 pause the preview and seek it to the boundary frame), then plays the
-trimmed copy directly instead of the before/after sync comparison; Replace and
-Undo are the normal focused paths. Trimming is not offered in bulk selection.
+trimmed copy directly instead of the before/after sync comparison. Choosing a
+new range re-encodes and updates the comparison; the variant clears on a
+preset or photo-format change, a new scan or a source change. Replace marks
+the copy for the next commit; undo stays in History.
 
 ## What automated tests can and cannot cover
 
-Covered: scan/estimates/selection, flow state machine (prepare → preview →
-keep/approve → summary, auto-replace, stop), overrides and their estimates
+Covered: scan/estimates/selection, flow state machine (review stage:
+compress → mark Replace → commit, Keep memory, focus navigation, staged-copy
+retention, preset-change invalidation, stop, edited disclosure),
+overrides and their estimates
 and persistence, every pipeline gate and cleanup path with fakes, real
 HEVC/H.264/HEIC/JPEG encoding and verification on generated fixtures with
 audio and rotation, photo and video downscaling, video trimming ranges and
-encodes, parallel compressions,
+encodes, Live Photo flows, undo, deletion,
 machine capability gating, folder scan/replace/undo, backup store pruning,
-history outcomes/totals/decoding, session persistence, AppleScript codec
+history outcomes/totals/decoding, keep-session persistence, AppleScript codec
 escaping/parsing.
 
 Not covered by automated tests because they need the user's real Photos

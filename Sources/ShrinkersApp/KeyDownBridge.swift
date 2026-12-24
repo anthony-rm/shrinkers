@@ -7,10 +7,9 @@ import SwiftUI
 /// the monitor makes the shortcuts work even when a bottom-bar control holds
 /// first responder, and it only claims events for its own window.
 ///
-/// The bridge reports raw key roles; the review screen maps them to the flow:
-/// Space opens/closes the preview, Left/Right move within the group, Up/Down
-/// move between groups' first photos, Return marks for deletion, Esc closes
-/// the preview or stops a background scan, and Cmd+Delete commits.
+/// The bridge reports raw key roles; the review screens map them to the flow:
+/// K keeps, C compresses, R marks Replace, Left/Right/Up/Down move focus,
+/// Space toggles playback in the comparison window and Esc closes it.
 struct KeyDownBridge: NSViewRepresentable {
     var onSpace: (() -> Void)? = nil
     var onLeft: (() -> Void)? = nil
@@ -19,6 +18,9 @@ struct KeyDownBridge: NSViewRepresentable {
     var onDown: (() -> Void)? = nil
     var onReturn: (() -> Void)? = nil
     var onEscape: (() -> Void)? = nil
+    var onKeep: (() -> Void)? = nil
+    var onCompress: (() -> Void)? = nil
+    var onReplace: (() -> Void)? = nil
     var onCommandDelete: (() -> Void)? = nil
     var onSwipeLeft: (() -> Void)? = nil
     var onSwipeRight: (() -> Void)? = nil
@@ -45,6 +47,9 @@ struct KeyDownBridge: NSViewRepresentable {
         view.onDown = onDown
         view.onReturn = onReturn
         view.onEscape = onEscape
+        view.onKeep = onKeep
+        view.onCompress = onCompress
+        view.onReplace = onReplace
         view.onCommandDelete = onCommandDelete
         view.onSwipeLeft = onSwipeLeft
         view.onSwipeRight = onSwipeRight
@@ -59,6 +64,9 @@ struct KeyDownBridge: NSViewRepresentable {
         var onDown: (() -> Void)?
         var onReturn: (() -> Void)?
         var onEscape: (() -> Void)?
+        var onKeep: (() -> Void)?
+        var onCompress: (() -> Void)?
+        var onReplace: (() -> Void)?
         var onCommandDelete: (() -> Void)?
         var onSwipeLeft: (() -> Void)?
         var onSwipeRight: (() -> Void)?
@@ -209,6 +217,19 @@ struct KeyDownBridge: NSViewRepresentable {
                 || event.charactersIgnoringModifiers == "\n" {
                 onReturn?()
                 return true
+            }
+            switch event.charactersIgnoringModifiers?.lowercased() {
+            case "k":
+                onKeep?()
+                return true
+            case "c":
+                onCompress?()
+                return true
+            case "r":
+                onReplace?()
+                return true
+            default:
+                break
             }
             switch event.specialKey {
             case .leftArrow:

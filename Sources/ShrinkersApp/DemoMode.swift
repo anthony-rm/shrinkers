@@ -13,106 +13,109 @@ import UniformTypeIdentifiers
 ///   --demo-onboarding  stop before the first scan
 ///   --demo-history     open the History sheet
 ///   --demo-settings    open the Compression settings sheet
-///   --demo-disclosure  start a queue that contains an edited item (sheet)
-///   --demo-preview     compress without replacing, stop on the preview screen
-///   --demo-compress    auto-replace and land on the summary
-///   --demo-delete      show the delete confirmation for the default selection
-///   --demo-preview-fullscreen  with --demo-preview/--demo-preview-photo, open
-///                      the full-window preview overlay as soon as preview starts
-///   --demo-focused-preview  prepare a compressed preview for a photo in the
-///                      main-window stage (no replacement)
-///   --demo-live        focus the demo Live Photo in the main stage
+///   --demo-compress    compress the focused photo into the stage comparison
+///   --demo-compare     with --demo-compress, also open the comparison window
+///   --demo-focused-preview  alias for --demo-compress
+///   --demo-keep        keep the focused photo
+///   --demo-commit      compress, mark Replace and commit the focused photo
+///   --demo-disclosure  compress and mark an edited video, stop on the
+///                      disclosure sheet
+///   --demo-delete      show the delete confirmation for the focused item
+///   --demo-live        focus the demo Live Photo in the stage
 @MainActor
 enum DemoMode {
     static var isActive = false
     static var onboardingOnly = false
-    static var autoCompress = false
-    static var autoDisclosure = false
-    static var openPreview = false
-    static var openPreviewPhoto = false
+    static var openCompress = false
+    static var openDisclosure = false
     static var openHistory = false
     static var openSettings = false
     static var openDelete = false
-    static var openPreviewFullscreen = false
+    static var openCompare = false
     static var openFocusedPreview = false
+    static var openKeep = false
+    static var openCommit = false
     static var openLivePhoto = false
     static var didApplyScene = false
     static var snapshotDirectory: URL?
 
     static func configure(from arguments: [String]) {
-        if let index = arguments.firstIndex(of: "--demo-snapshot"), index + 1 < arguments.count {
+        if let inline = arguments.first(where: { $0.hasPrefix("--demo-snapshot=") }) {
+            snapshotDirectory = URL(fileURLWithPath: String(inline.dropFirst("--demo-snapshot=".count)), isDirectory: true)
+        } else if let index = arguments.firstIndex(of: "--demo-snapshot"), index + 1 < arguments.count {
             snapshotDirectory = URL(fileURLWithPath: arguments[index + 1], isDirectory: true)
         } else {
             snapshotDirectory = nil
         }
-        isActive = snapshotDirectory != nil
-            || arguments.contains("--demo")
-            || arguments.contains("--demo-onboarding")
-            || arguments.contains("--demo-history")
-            || arguments.contains("--demo-settings")
-            || arguments.contains("--demo-disclosure")
-            || arguments.contains("--demo-preview")
-            || arguments.contains("--demo-preview-photo")
-            || arguments.contains("--demo-compress")
-            || arguments.contains("--demo-delete")
-            || arguments.contains("--demo-preview-fullscreen")
-            || arguments.contains("--demo-focused-preview")
-            || arguments.contains("--demo-live")
-        onboardingOnly = arguments.contains("--demo-onboarding")
-        autoCompress = arguments.contains("--demo-compress")
-        autoDisclosure = arguments.contains("--demo-disclosure")
-        openPreview = arguments.contains("--demo-preview")
-        openPreviewPhoto = arguments.contains("--demo-preview-photo")
+        openCompress = arguments.contains("--demo-compress")
+        openDisclosure = arguments.contains("--demo-disclosure")
+        openCompare = arguments.contains("--demo-compare")
+        openFocusedPreview = arguments.contains("--demo-focused-preview")
+        openKeep = arguments.contains("--demo-keep")
+        openCommit = arguments.contains("--demo-commit")
         openHistory = arguments.contains("--demo-history")
         openSettings = arguments.contains("--demo-settings")
         openDelete = arguments.contains("--demo-delete")
-        openPreviewFullscreen = arguments.contains("--demo-preview-fullscreen")
-        openFocusedPreview = arguments.contains("--demo-focused-preview")
         openLivePhoto = arguments.contains("--demo-live")
+        onboardingOnly = arguments.contains("--demo-onboarding")
+        isActive = snapshotDirectory != nil
+            || arguments.contains("--demo")
+            || arguments.contains("--demo-onboarding")
+            || openCompress
+            || openDisclosure
+            || openCompare
+            || openFocusedPreview
+            || openKeep
+            || openCommit
+            || openHistory
+            || openSettings
+            || openDelete
+            || openLivePhoto
         didApplyScene = false
     }
 
     static func applySceneIfNeeded(phase: ShrinkersFlow.Phase, model: ShrinkersFlow) {
-        if phase == .preview {
-            if openPreviewFullscreen { model.openPreviewFullscreen() }
-            return
-        }
         guard phase == .report, !didApplyScene else { return }
         didApplyScene = true
         if openHistory {
             model.showHistory()
         } else if openSettings {
             model.settingsPresented = true
-        } else if openFocusedPreview {
-            if let photo = model.report?.assets.first(where: { $0.kind == .photo && !$0.hasAdjustments }) {
-                model.focus(on: photo)
+        } else if openDelete {
+            if let asset = model.report?.assets.first(where: { $0.knownByteSize != nil }) {
+                model.focus(on: asset)
+                model.requestDeletion(of: asset)
             }
-            Task { await model.prepareFocusedPreview() }
         } else if openLivePhoto {
             if let live = model.report?.assets.first(where: { $0.kind == .livePhoto && !$0.hasAdjustments }) {
                 model.focus(on: live)
             }
-        } else if openPreview || openPreviewPhoto {
-            for asset in model.report?.assets ?? [] where asset.hasAdjustments {
-                model.setDecision(.keep, for: asset)
+        } else if openKeep {
+            if let photo = model.report?.assets.first(where: { $0.kind == .photo && !$0.hasAdjustments }) {
+                model.focus(on: photo)
             }
-            if openPreviewPhoto {
-                for asset in model.report?.assets ?? [] where asset.kind == .video {
-                    model.setDecision(.keep, for: asset)
+            model.keepFocused()
+        } else if openDisclosure {
+            if let video = model.report?.assets.first(where: { $0.kind == .video && $0.hasAdjustments }) {
+                model.focus(on: video)
+            }
+            Task {
+                await model.compressFocused()
+                model.markFocusedForReplacement()
+                await model.requestCommit()
+            }
+        } else if openCompress || openFocusedPreview || openCompare || openCommit {
+            if let photo = model.report?.assets.first(where: { $0.kind == .photo && !$0.hasAdjustments }) {
+                model.focus(on: photo)
+            }
+            Task {
+                await model.compressFocused()
+                if openCompare { model.openComparisonWindow() }
+                if openCommit {
+                    model.markFocusedForReplacement()
+                    await model.requestCommit()
                 }
-                model.threshold = 10_000_000
-            } else {
-                model.threshold = SelectionRules.defaultThreshold
             }
-            Task { await model.startQueue() }
-        } else if openDelete {
-            model.threshold = SelectionRules.defaultThreshold
-            model.requestDeletionOfSelected()
-        } else if autoCompress || autoDisclosure {
-            if model.threshold == nil {
-                model.threshold = SelectionRules.defaultThreshold
-            }
-            Task { await model.startQueue() }
         }
     }
 
@@ -132,10 +135,6 @@ enum DemoMode {
             stagingRoot: root.appendingPathComponent("Staging", isDirectory: true)
         )
         let flow = ShrinkersFlow(access: adapter, loader: adapter, services: services, sessionStore: nil)
-        if autoCompress {
-            flow.threshold = 250_000_000
-            flow.autoReplaceAfterCompression = true
-        }
         return flow
     }
 
@@ -766,6 +765,8 @@ private final class DemoPhotosService: PhotosReplacing, @unchecked Sendable {
     }
 
     func createCopy(_ context: ReplacementContext) async throws -> String {
+        // A short pause so the commit progress screen is visible in demo runs.
+        try? await Task.sleep(nanoseconds: 120_000_000)
         let bytes = (try? FileManager.default.attributesOfItem(atPath: context.copyURL.path)[.size] as? NSNumber)?.int64Value ?? 0
         let dims = DemoMedia.imageSize(at: context.copyURL) ?? (context.original.pixelWidth, context.original.pixelHeight)
         return store.createCopy(

@@ -92,16 +92,15 @@ private final class SpyUndoer: LibraryUndoing, @unchecked Sendable {
         )
     }
 
-    @Test func preparingCopiesDoesNotTouchLibraryUntilApproved() async throws {
+    @Test func compressingStagesTheCopyWithoutTouchingTheLibrary() async throws {
         let harness = makeHarness(assets: [video()])
         defer { try? FileManager.default.removeItem(at: harness.root) }
         await harness.flow.requestAccessThenScan()
-        harness.flow.selectAll()
 
-        await harness.flow.startQueue()
+        await harness.flow.compressFocused()
 
-        #expect(harness.flow.phase == .preview)
-        let prepared = try #require(harness.flow.previewCurrent)
+        #expect(harness.flow.phase == .report)
+        let prepared = try #require(harness.flow.focusedPreview)
         #expect(FileManager.default.fileExists(atPath: prepared.copyURL.path))
         #expect(FileManager.default.fileExists(atPath: prepared.original.url.path))
         #expect(prepared.copyBytes == 20_000_000)
@@ -111,28 +110,32 @@ private final class SpyUndoer: LibraryUndoing, @unchecked Sendable {
         #expect(harness.spy.deletedIdentifierBatches.isEmpty)
         #expect(try harness.history.entries().isEmpty)
 
-        await harness.flow.approvePreviewCurrent()
+        harness.flow.markFocusedForReplacement()
 
-        #expect(harness.flow.phase == .summary)
+        #expect(harness.spy.createdContexts.isEmpty, "marking Replace never touches the library")
+        #expect(harness.spy.deletedIdentifierBatches.isEmpty)
+        #expect(try harness.history.entries().isEmpty)
+
+        await harness.flow.requestCommit()
+
+        #expect(harness.flow.phase == .report)
         #expect(harness.spy.createdContexts.count == 1)
         #expect(harness.spy.deletedIdentifierBatches == [["v1"]])
         #expect(!FileManager.default.fileExists(atPath: prepared.stagingDirectory.path))
     }
 
-    @Test func keepingPreviewDiscardsCopyAndRecordsKept() async throws {
+    @Test func keepingDiscardsTheStagedCopyAndRecordsKept() async throws {
         let harness = makeHarness(assets: [video()])
         defer { try? FileManager.default.removeItem(at: harness.root) }
         await harness.flow.requestAccessThenScan()
-        harness.flow.selectAll()
-        await harness.flow.startQueue()
-        let prepared = try #require(harness.flow.previewCurrent)
+        await harness.flow.compressFocused()
+        let prepared = try #require(harness.flow.focusedPreview)
 
-        harness.flow.keepPreviewCurrent()
+        harness.flow.keepFocused()
 
-        #expect(harness.flow.phase == .summary)
-        #expect(harness.flow.run?.summary?.keptCount == 1)
-        #expect(harness.flow.run?.summary?.replacedCount == 0)
-        #expect(harness.flow.run?.summary?.results.first?.keptReason == "Kept after preview.")
+        #expect(harness.flow.phase == .report)
+        #expect(harness.flow.focusedPreview == nil)
+        #expect(harness.flow.isKept(video()))
         #expect(harness.spy.createdContexts.isEmpty)
         #expect(harness.spy.deletedIdentifierBatches.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: prepared.copyURL.path))
@@ -140,60 +143,10 @@ private final class SpyUndoer: LibraryUndoing, @unchecked Sendable {
         let entries = try harness.history.entries()
         #expect(entries.count == 1)
         #expect(entries.first?.outcome == .kept)
-        #expect(entries.first?.reason == "Kept after preview.")
+        #expect(entries.first?.reason == "Kept.")
     }
 
-    @Test func missingPreviewMediaStillUsesVerifiedStagingPaths() async throws {
-        let harness = makeHarness(assets: [photo(), video("v2")])
-        defer { try? FileManager.default.removeItem(at: harness.root) }
-        await harness.flow.requestAccessThenScan()
-        harness.flow.selectAll()
-        await harness.flow.startQueue()
-        #expect(harness.flow.previewQueue.map(\.id) == ["v2", "p1"])
-        #expect(harness.flow.previewRemainingCount == 2)
-
-        harness.flow.keepAllRemainingPreviews()
-
-        #expect(harness.flow.phase == .summary)
-        #expect(harness.flow.run?.summary?.keptCount == 2)
-        #expect(harness.flow.run?.summary?.stoppedEarly == false)
-        #expect(harness.spy.createdContexts.isEmpty)
-    }
-
-    @Test func approveAllRemainingReplacesEveryPreparedItem() async {
-        let harness = makeHarness(assets: [video(), photo()])
-        defer { try? FileManager.default.removeItem(at: harness.root) }
-        await harness.flow.requestAccessThenScan()
-        harness.flow.selectAll()
-        await harness.flow.startQueue()
-
-        await harness.flow.approveAllRemainingPreviews()
-
-        #expect(harness.flow.phase == .summary)
-        #expect(harness.flow.run?.summary?.replacedCount == 2)
-        #expect(harness.spy.deletedIdentifierBatches == [["v1"], ["p1"]])
-    }
-
-    @Test func autoReplaceSettingSkipsPreview() async throws {
-        let suite = "shrinkers-flow-settings-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let settingsStore = CompressionSettingsStore(defaults: defaults)
-        let harness = makeHarness(assets: [video()], settingsStore: settingsStore)
-        defer { try? FileManager.default.removeItem(at: harness.root) }
-        await harness.flow.requestAccessThenScan()
-        harness.flow.selectAll()
-        harness.flow.autoReplaceAfterCompression = true
-
-        await harness.flow.startQueue()
-
-        #expect(harness.flow.phase == .summary)
-        #expect(harness.flow.run?.summary?.replacedCount == 1)
-        #expect(harness.spy.deletedIdentifierBatches == [["v1"]])
-        #expect(settingsStore.load().autoReplaceAfterCompression)
-    }
-
-    @Test func overridesPersistAcrossFlowInstances() async {
+    @Test func overridesAndPhotoFormatPersistAcrossFlowInstances() async {
         let suite = "shrinkers-flow-overrides-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -202,20 +155,19 @@ private final class SpyUndoer: LibraryUndoing, @unchecked Sendable {
         let first = makeHarness(assets: [video()], settingsStore: store)
         defer { try? FileManager.default.removeItem(at: first.root) }
         await first.flow.requestAccessThenScan()
-        first.flow.selectAll()
         first.flow.encodingOverrides.photoQuality = 0.42
         first.flow.encodingOverrides.videoCodec = .h264
-        first.flow.autoReplaceAfterCompression = true
+        first.flow.photoFormat = .heic
 
         let second = makeHarness(assets: [video()], settingsStore: store)
         defer { try? FileManager.default.removeItem(at: second.root) }
         #expect(second.flow.encodingOverrides.photoQuality == 0.42)
         #expect(second.flow.encodingOverrides.videoCodec == .h264)
-        #expect(second.flow.autoReplaceAfterCompression)
+        #expect(second.flow.photoFormat == .heic)
 
         second.flow.resetCompressionSettings()
         #expect(second.flow.encodingOverrides.isDefault)
-        #expect(!second.flow.autoReplaceAfterCompression)
+        #expect(second.flow.photoFormat == .matchOriginal)
         #expect(store.load() == CompressionSettings())
     }
 
@@ -224,11 +176,11 @@ private final class SpyUndoer: LibraryUndoing, @unchecked Sendable {
         let harness = makeHarness(assets: [video()], undoer: undoer)
         defer { try? FileManager.default.removeItem(at: harness.root) }
         await harness.flow.requestAccessThenScan()
-        harness.flow.selectAll()
-        await harness.flow.startQueue()
-        await harness.flow.approvePreviewCurrent()
+        await harness.flow.compressFocused()
+        harness.flow.markFocusedForReplacement()
+        await harness.flow.requestCommit()
 
-        #expect(harness.flow.phase == .summary)
+        #expect(harness.flow.phase == .report)
         #expect(harness.flow.historyEntries.count == 1)
         let replacedEntry = try #require(harness.flow.historyEntries.first)
         let backupPath = try #require(replacedEntry.undo?.backupPath)
@@ -263,9 +215,9 @@ private final class SpyUndoer: LibraryUndoing, @unchecked Sendable {
         let harness = makeHarness(assets: [video()], undoer: undoer)
         defer { try? FileManager.default.removeItem(at: harness.root) }
         await harness.flow.requestAccessThenScan()
-        harness.flow.selectAll()
-        await harness.flow.startQueue()
-        await harness.flow.approvePreviewCurrent()
+        await harness.flow.compressFocused()
+        harness.flow.markFocusedForReplacement()
+        await harness.flow.requestCommit()
         let entry = try #require(harness.flow.historyEntries.first)
 
         await harness.flow.undo(entry: entry)
@@ -281,9 +233,9 @@ private final class SpyUndoer: LibraryUndoing, @unchecked Sendable {
         let harness = makeHarness(assets: [video()], undoer: nil)
         defer { try? FileManager.default.removeItem(at: harness.root) }
         await harness.flow.requestAccessThenScan()
-        harness.flow.selectAll()
-        await harness.flow.startQueue()
-        await harness.flow.approvePreviewCurrent()
+        await harness.flow.compressFocused()
+        harness.flow.markFocusedForReplacement()
+        await harness.flow.requestCommit()
         let entry = try #require(harness.flow.historyEntries.first)
         #expect(entry.undo != nil)
         #expect(!harness.flow.canUndo(entry))
@@ -293,9 +245,9 @@ private final class SpyUndoer: LibraryUndoing, @unchecked Sendable {
         let second = makeHarness(assets: [video()], undoer: undoer)
         defer { try? FileManager.default.removeItem(at: second.root) }
         await second.flow.requestAccessThenScan()
-        second.flow.selectAll()
-        await second.flow.startQueue()
-        await second.flow.approvePreviewCurrent()
+        await second.flow.compressFocused()
+        second.flow.markFocusedForReplacement()
+        await second.flow.requestCommit()
         let secondEntry = try #require(second.flow.historyEntries.first)
         let backup = try #require(secondEntry.undo?.backupPath)
         try FileManager.default.removeItem(atPath: backup)

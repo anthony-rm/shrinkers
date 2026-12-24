@@ -9,8 +9,24 @@ import UniformTypeIdentifiers
 /// photos come out as Photos renders them; edited videos are exported as
 /// their current composition. iCloud-only originals are downloaded by Photos
 /// on explicit user command (never during a scan).
-public struct PhotoKitOriginalExporter: OriginalExporting {
+public final class PhotoKitOriginalExporter: OriginalExporting, ExportProgressReporting, @unchecked Sendable {
+    private let lock = NSLock()
+    private var progressHandler: (@Sendable (Double) -> Void)?
+
     public init() {}
+
+    public func setProgressHandler(_ handler: (@Sendable (Double) -> Void)?) {
+        lock.lock()
+        progressHandler = handler
+        lock.unlock()
+    }
+
+    private func report(_ fraction: Double) {
+        lock.lock()
+        let handler = progressHandler
+        lock.unlock()
+        handler?(min(max(fraction, 0), 1))
+    }
 
     public func exportOriginal(for asset: AssetSnapshot, into directory: URL) async throws -> ExportedOriginal {
         guard let phAsset = Self.fetchAsset(asset.localIdentifier) else {
@@ -48,6 +64,7 @@ public struct PhotoKitOriginalExporter: OriginalExporting {
         try? FileManager.default.removeItem(at: motionURL)
         let options = PHAssetResourceRequestOptions()
         options.isNetworkAccessAllowed = true
+        options.progressHandler = { [weak self] progress in self?.report(progress) }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             PHAssetResourceManager.default().writeData(
                 for: motion, toFile: motionURL, options: options
@@ -80,6 +97,7 @@ public struct PhotoKitOriginalExporter: OriginalExporting {
         options.deliveryMode = .highQualityFormat
         options.resizeMode = .none
         options.isNetworkAccessAllowed = true
+        options.progressHandler = { [weak self] progress, _, _, _ in self?.report(progress) }
 
         let result: (data: Data, uti: String?) = try await withCheckedThrowingContinuation { continuation in
             PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { data, uti, _, info in
@@ -119,6 +137,7 @@ public struct PhotoKitOriginalExporter: OriginalExporting {
         options.version = .current
         options.deliveryMode = .highQualityFormat
         options.isNetworkAccessAllowed = true
+        options.progressHandler = { [weak self] progress, _, _, _ in self?.report(progress) }
 
         let videoAsset: AVAsset = try await withCheckedThrowingContinuation { continuation in
             PHImageManager.default().requestAVAsset(forVideo: asset, options: options) { avAsset, _, info in

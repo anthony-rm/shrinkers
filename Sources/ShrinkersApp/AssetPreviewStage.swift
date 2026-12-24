@@ -23,8 +23,9 @@ final class ThumbnailState: ObservableObject {
     @Published var image: NSImage?
 }
 
-/// The main-window preview: the original photo or video is shown as soon as
-/// the report opens. Images zoom, videos play; nothing in the library changes.
+/// The single review stage: the original preview plus Compress, the encode
+/// progress, then the side-by-side comparison with the decision and variant
+/// controls. Nothing in the library changes here.
 struct AssetPreviewStage: View {
     @ObservedObject var model: ShrinkersFlow
     let asset: AssetSnapshot
@@ -65,7 +66,7 @@ struct AssetPreviewStage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .nativeGlassCard(cornerRadius: 16)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.20), value: preparedPreview?.id)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: model.isPreparingFocusedPreview)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: model.isCompressingFocused)
         .contextMenu {
             Button(localized("Delete…")) { model.requestDeletion(of: asset) }
         }
@@ -82,9 +83,7 @@ struct AssetPreviewStage: View {
                 onCancel: { liveStage.sheetPresented = false },
                 onPreview: { action, frameTime in
                     liveStage.sheetPresented = false
-                    Task { await model.prepareFocusedLivePreview(
-                        action: action, stillFrameTime: frameTime
-                    ) }
+                    Task { await model.chooseLivePhotoAction(action, stillFrameTime: frameTime) }
                 }
             )
         }
@@ -95,7 +94,7 @@ struct AssetPreviewStage: View {
                     onCancel: { trimStage.sheetPresented = false },
                     onTrim: { range in
                         trimStage.sheetPresented = false
-                        Task { await model.prepareTrimmedFocusedPreview(range: range) }
+                        Task { await model.trimFocused(range: range) }
                     }
                 )
             }
@@ -110,6 +109,8 @@ struct AssetPreviewStage: View {
                         .font(.headline)
                     if asset.hasAdjustments { Badge(text: localized("Edited")) }
                     if asset.isFavorite { Badge(text: localized("Favorite")) }
+                    if model.isKept(asset) { Badge(text: localized("Kept")) }
+                    if model.isReplaceMarked(asset) { Badge(text: localized("Replace")) }
                 }
                 if let date = asset.creationDate {
                     Text(DisplayFormat.date(date))
@@ -133,6 +134,9 @@ struct AssetPreviewStage: View {
             RoundedRectangle(cornerRadius: 12).fill(Color.black.opacity(0.07))
             if let prepared = preparedPreview {
                 if prepared.trimRange != nil {
+                    // A trimmed copy is a different timeline from the original,
+                    // so a synced side-by-side would show mismatched moments;
+                    // the trimmed copy plays on its own instead.
                     VideoPreviewPlayer(
                         source: .url(prepared.copyURL),
                         identity: "trimmed|\(prepared.id)|\(prepared.copyBytes)",
@@ -140,7 +144,7 @@ struct AssetPreviewStage: View {
                     )
                     .transition(.opacity)
                 } else {
-                    BeforeAfterComparison(item: prepared, controller: comparison)
+                    SideBySideComparison(item: prepared, controller: comparison)
                         .transition(.opacity)
                 }
             } else if let videoAsset = state.videoAsset {
@@ -166,12 +170,12 @@ struct AssetPreviewStage: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            if model.isPreparingFocusedPreview {
+            if model.isCompressingFocused {
                 RoundedRectangle(cornerRadius: 12).fill(Color.black.opacity(0.22))
                 HStack(spacing: 8) {
                     ProgressView()
                         .controlSize(.small)
-                    Text(localized("Compressing…"))
+                    Text(model.focusedCompressionLabel)
                         .font(.callout.weight(.medium))
                 }
                 .padding(.horizontal, 14)
@@ -194,13 +198,6 @@ struct AssetPreviewStage: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-        } else if let result = model.lastReplacedFocusedItem {
-            HStack(spacing: 6) {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
-                Text(localized("Saved %@", DisplayFormat.bytes(result.savedBytes)))
-                    .font(.callout.weight(.medium).monospacedDigit())
-            }
         } else if asset.kind == .livePhoto && !asset.hasAdjustments {
             EmptyView()
         } else if let reason = DisplayFormat.skippedReason(
@@ -215,31 +212,39 @@ struct AssetPreviewStage: View {
 
     private var footer: some View {
         HStack(alignment: .center, spacing: 10) {
+            Button {
+                model.openComparisonWindow()
+            } label: {
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
+            }
+            .nativeButton()
+            .controlSize(.large)
+            .disabled(!model.canOpenComparisonWindow)
+            .help(localized("Comparison window (⇧⌘F)"))
+            .accessibilityLabel(localized("Comparison window"))
+            Spacer(minLength: 8)
             if preparedPreview != nil {
-                if model.isApplyingFocusedReplacement {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text(localized("Replacing in Photos…"))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 8)
-                Button(localized("Keep Original")) {
-                    model.keepFocusedPreview()
+                Button(model.isKept(asset) ? localized("Kept") : localized("Keep")) {
+                    model.keepFocused()
                 }
                 .nativeButton()
                 .controlSize(.large)
-                .disabled(model.isApplyingFocusedReplacement)
-                Button(localized("Replace Original")) {
-                    Task { await model.replaceFocusedPreview() }
+                .disabled(model.isCompressingFocused || model.isKept(asset)
+                          || model.isReplaceMarked(asset))
+                .help(localized("Keep the original (K)"))
+                Button {
+                    model.markFocusedForReplacement()
+                } label: {
+                    Label(
+                        localized("Replace"),
+                        systemImage: model.isReplaceMarked(asset) ? "checkmark" : "arrow.down.right.and.arrow.up.left"
+                    )
                 }
                 .nativeProminentButton()
                 .controlSize(.large)
-                .disabled(model.isApplyingFocusedReplacement
-                          || model.photosReplacementBlockedReason != nil)
-                .help(model.photosReplacementBlockedReason ?? "")
+                .disabled(!model.canReplaceFocused || model.isReplaceMarked(asset))
+                .help(model.photosReplacementBlockedReason ?? localized("Mark this copy to replace the original (R)"))
             } else {
-                Spacer(minLength: 8)
                 Button {
                     model.requestDeletion(of: asset)
                 } label: {
@@ -247,47 +252,50 @@ struct AssetPreviewStage: View {
                 }
                 .nativeButton()
                 .controlSize(.large)
-                .disabled(model.isDeleting || model.isPreparingFocusedPreview || model.isApplyingFocusedReplacement)
-                if asset.kind == .livePhoto {
-                    Button(localized("Convert to Still")) {
-                        liveStage.open(.convertToStill)
-                    }
-                    .nativeButton()
-                    .controlSize(.large)
-                    .disabled(!model.canPrepareFocusedLivePreview)
-                    Button(localized("Compress Live Photo")) {
-                        liveStage.open(.compressLivePhoto)
-                    }
-                    .nativeProminentButton()
-                    .controlSize(.large)
-                    .disabled(!model.canPrepareFocusedLivePreview)
-                } else {
-                    if asset.kind == .video {
-                        Button(localized("Trim…")) {
-                            trimStage.source = availableVideoSource
-                            trimStage.sheetPresented = true
-                        }
-                        .nativeButton()
-                        .controlSize(.large)
-                        .disabled(!model.canTrimFocusedAsset || availableVideoSource == nil)
-                        .help(localized("Cut the video to a shorter range and compress that copy."))
-                    }
-                    Button(model.isSelected(asset) ? localized("Keep") : localized("Compress")) {
-                        model.toggleDecision(for: asset)
-                    }
-                    .nativeButton()
-                    .controlSize(.large)
-                    .disabled(!model.isSelectable(asset) || model.isPreparingFocusedPreview)
-                    Button {
-                        Task { await model.prepareFocusedPreview() }
-                    } label: {
-                        Label(localized("Preview Compressed"), systemImage: "eye")
-                    }
-                    .nativeProminentButton()
-                    .controlSize(.large)
-                    .disabled(!model.canPreviewFocusedAsset)
+                .disabled(model.isDeleting || model.isCompressingFocused)
+                variantButtons
+                Button(model.isKept(asset) ? localized("Kept") : localized("Keep")) {
+                    model.keepFocused()
                 }
+                .nativeButton()
+                .controlSize(.large)
+                .disabled(model.isCompressingFocused || model.isKept(asset) || !model.isWalkMember(asset))
+                .help(localized("Keep the original (K)"))
+                Button(localized("Compress")) {
+                    Task { await model.compressFocused() }
+                }
+                .nativeProminentButton()
+                .controlSize(.large)
+                .disabled(!model.canCompressFocused)
+                .help(localized("Compress this item into a verified copy (C)"))
             }
+        }
+    }
+
+    @ViewBuilder
+    private var variantButtons: some View {
+        if asset.kind == .livePhoto && !asset.hasAdjustments {
+            Button(localized("Convert to Still")) {
+                liveStage.open(.convertToStill)
+            }
+            .nativeButton()
+            .controlSize(.large)
+            .disabled(!model.canChooseLivePhotoAction)
+            Button(localized("Compress Live Photo")) {
+                liveStage.open(.compressLivePhoto)
+            }
+            .nativeButton()
+            .controlSize(.large)
+            .disabled(!model.canChooseLivePhotoAction)
+        } else if asset.kind == .video {
+            Button(localized("Trim…")) {
+                trimStage.source = availableVideoSource
+                trimStage.sheetPresented = true
+            }
+            .nativeButton()
+            .controlSize(.large)
+            .disabled(!model.canTrimFocusedAsset || availableVideoSource == nil)
+            .help(localized("Cut the video to a shorter range and compress that copy."))
         }
     }
 
@@ -381,7 +389,7 @@ struct AssetPreviewStage: View {
     }
 }
 
-/// Small thumbnail shown in the largest-items list.
+/// Small thumbnail shown in the walk list.
 struct AssetThumbnailView: View {
     let asset: AssetSnapshot
     let isFolder: Bool
@@ -444,8 +452,7 @@ struct AssetThumbnailView: View {
     }
 }
 
-/// NSImage-backed zoom canvas (reuses the same pinch/scroll/double-click
-/// behaviour as the side-by-side preview).
+/// NSImage-backed zoom canvas (reuses the single-item zoom behaviour).
 struct ZoomableLoadedImageView: NSViewRepresentable {
     let image: NSImage
     let identity: String
@@ -462,5 +469,3 @@ struct ZoomableLoadedImageView: NSViewRepresentable {
         }
     }
 }
-
-

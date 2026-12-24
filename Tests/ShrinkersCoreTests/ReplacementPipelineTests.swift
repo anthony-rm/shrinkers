@@ -353,7 +353,7 @@ private func photoAsset(size: Int64 = 12_000_000) -> AssetSnapshot {
 }
 
 @MainActor
-@Suite struct ShrinkersFlowQueueTests {
+@Suite struct ShrinkersFlowCommitTests {
     private struct GrantedAccess: LibraryAccess {
         func currentStatus() async -> LibraryAccessStatus { .granted }
         func requestAccess() async -> LibraryAccessStatus { .granted }
@@ -403,173 +403,101 @@ private func photoAsset(size: Int64 = 12_000_000) -> AssetSnapshot {
         )
     }
 
-    @Test func editedItemsRequireDisclosureBeforeQueueStarts() async {
-        let (flow, spy, root) = makeFlow(assets: [largeVideo(edited: true)])
-        defer { try? FileManager.default.removeItem(at: root) }
-        await flow.requestAccessThenScan()
-        flow.selectAll()
-        #expect(flow.editedSelectedCount == 1)
-
-        await flow.startQueue()
-
-        #expect(flow.editedDisclosurePresented)
-        #expect(flow.phase == .report)
-        #expect(flow.run == nil)
-        #expect(spy.exportCallCount == 0)
-
-        flow.cancelEditedDisclosure()
-        #expect(!flow.editedDisclosurePresented)
-        #expect(flow.phase == .report)
-        #expect(spy.exportCallCount == 0)
-
-        await flow.startQueue()
-        #expect(flow.editedDisclosurePresented)
-        await flow.confirmEditedDisclosureAndStart()
-
-        #expect(!flow.editedDisclosurePresented)
-        #expect(flow.phase == .preview)
-        #expect(flow.previewQueue.count == 1)
-        #expect(flow.run == nil)
-        #expect(spy.exportCallCount == 1)
-        #expect(spy.createdContexts.isEmpty)
-
-        await flow.approvePreviewCurrent()
-
-        #expect(flow.phase == .summary)
-        #expect(flow.run?.summary?.replacedCount == 1)
-    }
-
-    @Test func queueRunsSelectedItemsAndWritesHistory() async {
+    @Test func commitReplacesMarkedItemsAndWritesHistory() async throws {
         let (flow, spy, root) = makeFlow(assets: [largeVideo(), bigPhoto()])
         defer { try? FileManager.default.removeItem(at: root) }
         await flow.requestAccessThenScan()
         #expect(flow.phase == .report)
-        #expect(flow.selectedIdentifiers.isEmpty)
-        #expect(flow.editedSelectedCount == 0)
-        flow.selectAll()
+        #expect(flow.walkAssets.map(\.localIdentifier) == ["video-1", "photo-1"])
 
-        await flow.startQueue()
-
-        // Multi-step by default: preparation never touches Photos.
-        #expect(flow.phase == .preview)
-        #expect(flow.previewQueue.count == 2)
-        #expect(flow.previewCurrent?.id == "video-1")
-        #expect(flow.previewRemainingCount == 2)
-        #expect(spy.exportCallCount == 2)
+        await flow.compressFocused()
+        flow.markFocusedForReplacement()
+        #expect(flow.focusedAsset?.localIdentifier == "photo-1")
+        await flow.compressFocused()
+        flow.markFocusedForReplacement()
+        #expect(flow.markedReplacementCount == 2)
+        #expect(flow.markedReplacementSavedBytes == 240_000_000)
+        // Nothing replaces until the commit.
         #expect(spy.createdContexts.isEmpty)
         #expect(spy.deletedIdentifierBatches.isEmpty)
-        #expect(flow.run == nil)
+        #expect(flow.historyEntries.isEmpty)
 
-        await flow.approvePreviewCurrent()
-        #expect(flow.phase == .preview)
-        #expect(flow.previewCurrent?.id == "photo-1")
-        #expect(spy.createdContexts.count == 1)
-        #expect(spy.deletedIdentifierBatches == [["video-1"]])
-        #expect(flow.previewRemainingCount == 1)
+        await flow.requestCommit()
 
-        await flow.approvePreviewCurrent()
-
-        #expect(flow.phase == .summary)
-        let summary = flow.run?.summary
-        #expect(summary?.plannedCount == 2)
-        #expect(summary?.replacedCount == 2)
-        #expect(summary?.keptCount == 0)
-        #expect(summary?.stoppedEarly == false)
-        #expect(summary?.savedBytes == 240_000_000)
-        #expect(spy.exportCallCount == 2)
-        #expect(spy.deletedIdentifierBatches.count == 2)
-
-        flow.showHistory()
-        #expect(flow.historyPresented)
+        #expect(flow.phase == .report)
+        #expect(flow.lastCommit?.replacedCount == 2)
+        #expect(flow.lastCommit?.failedCount == 0)
+        #expect(flow.lastCommit?.freedBytes == 240_000_000)
+        #expect(spy.deletedIdentifierBatches == [["video-1"], ["photo-1"]])
         #expect(flow.historyEntries.count == 2)
         #expect(flow.historyTotals.replacedCount == 2)
         #expect(flow.historyTotals.savedBytes == 240_000_000)
+        #expect(flow.report?.assets.map(\.localIdentifier) == ["copy-1", "copy-2"])
+
+        flow.showHistory()
+        #expect(flow.historyPresented)
         #expect(flow.historyLoadError == nil)
         flow.dismissHistory()
         #expect(!flow.historyPresented)
     }
 
-    @Test func failedItemKeepsOriginalAndOthersContinue() async {
+    @Test func editedItemsRequireDisclosureBeforeTheCommit() async throws {
+        let (flow, spy, root) = makeFlow(assets: [largeVideo(edited: true)])
+        defer { try? FileManager.default.removeItem(at: root) }
+        await flow.requestAccessThenScan()
+        await flow.compressFocused()
+        flow.markFocusedForReplacement()
+        #expect(flow.markedEditedCount == 1)
+
+        await flow.requestCommit()
+
+        #expect(flow.editedDisclosurePresented)
+        #expect(flow.phase == .report)
+        #expect(flow.run == nil)
+        #expect(spy.createdContexts.isEmpty)
+
+        flow.cancelEditedDisclosure()
+        #expect(!flow.editedDisclosurePresented)
+        #expect(flow.phase == .report)
+        #expect(spy.createdContexts.isEmpty)
+
+        await flow.requestCommit()
+        #expect(flow.editedDisclosurePresented)
+        await flow.confirmEditedDisclosureAndCommit()
+
+        #expect(!flow.editedDisclosurePresented)
+        #expect(flow.lastCommit?.replacedCount == 1)
+        #expect(spy.deletedIdentifierBatches == [["video-1"]])
+    }
+
+    @Test func failedCompressionKeepsOriginalAndOthersStillCompress() async throws {
         let (flow, spy, root) = makeFlow(assets: [largeVideo(), bigPhoto()])
         defer { try? FileManager.default.removeItem(at: root) }
         await flow.requestAccessThenScan()
-        flow.selectAll()
-        // Fail verification only for the first compression.
         spy.verificationFailures = [.notSmaller(originalBytes: 1, copyBytes: 2)]
 
-        await flow.startQueue()
+        await flow.compressFocused()
 
-        let results = flow.run?.summary?.results ?? []
-        #expect(results.count == 2)
-        #expect(results.allSatisfy { !$0.isReplaced })
-        #expect(results.allSatisfy { $0.keptReason?.contains("Verification failed") == true })
-        #expect(flow.run?.summary?.replacedCount == 0)
-        #expect(flow.run?.summary?.keptCount == 2)
-        #expect(flow.historyEntries.count == 2)
-        #expect(flow.historyEntries.allSatisfy { $0.outcome == .kept })
-    }
-
-    @Test func stopQueueFinishesCurrentItemOnly() async {
-        let spy = ReplacementSpy()
-        spy.compressDelayNanoseconds = 150_000_000
-        let (flow, _, root) = makeFlow(assets: [largeVideo("v1"), bigPhoto("p1")], spy: spy)
-        defer { try? FileManager.default.removeItem(at: root) }
-        await flow.requestAccessThenScan()
-        flow.selectAll()
-
-        let task = Task { await flow.startQueue() }
-        while spy.compressCallCount == 0 {
-            try? await Task.sleep(nanoseconds: 10_000_000)
-        }
-        flow.stopQueue()
-        #expect(flow.isStopping)
-        await task.value
-
-        #expect(flow.phase == .preview)
-        #expect(flow.previewQueue.count == 1)
-        #expect(spy.exportCallCount == 1)
+        #expect(flow.focusedPreview == nil)
+        #expect(flow.focusedPreviewFailure?.contains("Verification failed") == true)
+        #expect(flow.historyEntries.count == 1)
+        #expect(flow.historyEntries.first?.outcome == .kept)
         #expect(spy.createdContexts.isEmpty)
 
-        await flow.approvePreviewCurrent()
+        spy.verificationFailures = []
+        flow.focusNext()
+        #expect(flow.focusedAsset?.localIdentifier == "photo-1")
+        await flow.compressFocused()
+        #expect(flow.focusedPreview != nil)
+        flow.markFocusedForReplacement()
+        await flow.requestCommit()
 
-        #expect(flow.phase == .summary)
-        #expect(flow.run?.summary?.stoppedEarly == true)
-        #expect(flow.run?.summary?.plannedCount == 2)
-        #expect(flow.run?.summary?.results.count == 1)
-        #expect(flow.run?.summary?.replacedCount == 1)
+        #expect(spy.deletedIdentifierBatches == [["photo-1"]])
+        #expect(flow.report?.assets.contains(where: { $0.localIdentifier == "video-1" }) == true)
+        #expect(flow.report?.assets.contains(where: { $0.localIdentifier == "copy-1" }) == true)
     }
 
-    @Test func decisionsOverrideAutoSelection() async {
-        let (flow, _, root) = makeFlow(assets: [largeVideo(), bigPhoto()])
-        defer { try? FileManager.default.removeItem(at: root) }
-        await flow.requestAccessThenScan()
-
-        #expect(flow.selectedIdentifiers.isEmpty)
-        let video = flow.report!.assets.first { $0.localIdentifier == "video-1" }!
-        let photo = flow.report!.assets.first { $0.localIdentifier == "photo-1" }!
-
-        flow.toggleDecision(for: video)
-        #expect(flow.decisions["video-1"] == .compress)
-        #expect(flow.selectedIdentifiers == ["video-1"])
-
-        flow.toggleDecision(for: photo)
-        #expect(flow.decisions["photo-1"] == .compress)
-        #expect(Set(flow.selectedIdentifiers) == ["video-1", "photo-1"])
-
-        flow.toggleDecision(for: video)
-        #expect(flow.decisions["video-1"] == .keep)
-        #expect(flow.selectedIdentifiers == ["photo-1"])
-
-        // Explicit decisions are independent of the optional threshold.
-        flow.threshold = 500_000_000
-        #expect(flow.selectedIdentifiers == ["photo-1"])
-
-        flow.toggleDecision(for: photo)
-        #expect(flow.decisions["photo-1"] == .keep)
-        #expect(flow.selectedIdentifiers.isEmpty)
-    }
-
-    @Test func livePhotosAndUnknownSizesCannotBeSelected() async {
+    @Test func livePhotosEnterTheWalkAndUnknownSizesDoNot() async throws {
         let live = AssetSnapshot(
             localIdentifier: "live", pixelWidth: 4032, pixelHeight: 3024,
             isLivePhoto: true, byteSize: 300_000_000
@@ -579,70 +507,26 @@ private func photoAsset(size: Int64 = 12_000_000) -> AssetSnapshot {
         defer { try? FileManager.default.removeItem(at: root) }
         await flow.requestAccessThenScan()
 
-        #expect(flow.selectedIdentifiers.isEmpty)
-        flow.selectAll()
-        #expect(flow.selectedIdentifiers == ["video-1"])
-        for asset in [live, unknown] {
-            #expect(!flow.isSelectable(asset))
-            flow.setDecision(.compress, for: asset)
-            #expect(!flow.isSelected(asset))
-            flow.toggleDecision(for: asset)
-            #expect(flow.decisions[asset.localIdentifier] == nil)
-        }
+        #expect(flow.walkAssets.map(\.localIdentifier) == ["live", "video-1"])
+        #expect(flow.isWalkMember(live))
+        #expect(!flow.isWalkMember(unknown))
+        #expect(!flow.canCompressFocused, "a Live Photo needs a chosen variant first")
     }
 
-    @Test func decisionsPersistAndResumeForSameLibrary() async {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("shrinkers-session-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let store = ReviewSessionStore(fileURL: dir.appendingPathComponent("ReviewSession.json"))
-        let v1 = largeVideo("v1")
-        let p1 = bigPhoto("p1")
-        let p2 = AssetSnapshot(
-            localIdentifier: "p2", pixelWidth: 4032, pixelHeight: 3024,
-            byteSize: 60_000_000, modificationDate: Date(timeIntervalSince1970: 1_699_000_000)
-        )
-        let assets = [v1, p1, p2]
-
-        let (first, _, root1) = makeFlow(assets: assets, sessionStore: store)
-        defer { try? FileManager.default.removeItem(at: root1) }
-        await first.requestAccessThenScan()
-        #expect(first.focusedAsset?.localIdentifier == "v1")
-        first.setDecision(.compress, for: v1)
-        first.setDecision(.keep, for: p1)
-        first.setDecision(.keep, for: p2)
-        #expect(first.decisions == ["v1": .compress, "p1": .keep, "p2": .keep])
-
-        let (second, _, root2) = makeFlow(assets: assets, sessionStore: store)
-        defer { try? FileManager.default.removeItem(at: root2) }
-        await second.requestAccessThenScan()
-        #expect(second.decisions == ["v1": .compress, "p1": .keep, "p2": .keep])
-
-        // Same IDs but a changed size invalidates the saved decisions.
-        var changed = assets
-        changed[0].byteSize = 100_000_000
-        let (third, _, root3) = makeFlow(assets: changed, sessionStore: store)
-        defer { try? FileManager.default.removeItem(at: root3) }
-        await third.requestAccessThenScan()
-        #expect(third.decisions.isEmpty)
-    }
-
-    @Test func rescanAfterSummaryClearsRunAndDecisions() async {
-        let (flow, _, root) = makeFlow(assets: [largeVideo()])
+    @Test func rescanClearsMarksAndStagedCopies() async throws {
+        let (flow, spy, root) = makeFlow(assets: [largeVideo()])
         defer { try? FileManager.default.removeItem(at: root) }
         await flow.requestAccessThenScan()
-        flow.selectAll()
-        await flow.startQueue()
-        #expect(flow.phase == .preview)
-        await flow.approvePreviewCurrent()
-        #expect(flow.phase == .summary)
-        flow.setDecision(.keep, for: largeVideo())
+        await flow.compressFocused()
+        flow.markFocusedForReplacement()
+        #expect(flow.markedReplacementCount == 1)
 
         await flow.rescan()
 
         #expect(flow.phase == .report)
         #expect(flow.run == nil)
-        #expect(flow.decisions.isEmpty)
-        #expect(flow.selectedIdentifiers.isEmpty)
+        #expect(flow.replaceMarks.isEmpty)
+        #expect(flow.focusedPreview == nil)
+        #expect(spy.createdContexts.isEmpty)
     }
 }

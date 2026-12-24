@@ -183,35 +183,38 @@ private func liveAsset(size: Int64 = 21_000_000, edited: Bool = false) -> AssetS
         let (flow, spy, root) = makeFlow()
         defer { try? FileManager.default.removeItem(at: root) }
         await flow.requestAccessThenScan()
-        #expect(flow.canPrepareFocusedLivePreview)
-        #expect(!flow.canPreviewFocusedAsset)
+        #expect(flow.canChooseLivePhotoAction)
+        #expect(!flow.canCompressFocused, "a Live Photo needs a chosen variant first")
 
-        await flow.prepareFocusedLivePreview(action: .convertToStill, stillFrameTime: nil)
+        await flow.chooseLivePhotoAction(.convertToStill)
         let prepared = try #require(flow.focusedPreview)
         #expect(prepared.resolvedOutputKind == .photo)
         #expect(prepared.livePhotoAction == .convertToStill)
         #expect(spy.createdContexts.isEmpty)
 
-        await flow.replaceFocusedPreview()
+        flow.markFocusedForReplacement()
+        await flow.requestCommit()
         #expect(flow.focusedPreview == nil)
-        #expect(flow.lastReplacedFocusedItem?.isReplaced == true)
+        #expect(flow.lastCommit?.replacedCount == 1)
         let updated = try #require(flow.report?.assets.first(where: { $0.localIdentifier == "copy-1" }))
         #expect(updated.kind == .photo)
         #expect(updated.isLivePhoto == false)
         #expect(updated.byteSize == 12_000_000)
         #expect(flow.report?.assets.contains(where: { $0.localIdentifier == "live-1" }) == false)
+        #expect(flow.isKept(updated), "a replacement copy stays kept so future scans skip it")
     }
 
     @Test func focusedCompressLivePhotoKeepsLiveState() async throws {
         let (flow, spy, root) = makeFlow()
         defer { try? FileManager.default.removeItem(at: root) }
         await flow.requestAccessThenScan()
-        await flow.prepareFocusedLivePreview(action: .compressLivePhoto, stillFrameTime: 0.5)
+        await flow.chooseLivePhotoAction(.compressLivePhoto, stillFrameTime: 0.5)
         let prepared = try #require(flow.focusedPreview)
         #expect(prepared.resolvedOutputKind == .livePhoto)
         #expect(prepared.copyMotionURL != nil)
 
-        await flow.replaceFocusedPreview()
+        flow.markFocusedForReplacement()
+        await flow.requestCommit()
         #expect(spy.createdContexts.first?.kind == .livePhoto)
         let updated = try #require(flow.report?.assets.first(where: { $0.localIdentifier == "copy-1" }))
         #expect(updated.kind == .livePhoto)
@@ -223,21 +226,25 @@ private func liveAsset(size: Int64 = 21_000_000, edited: Bool = false) -> AssetS
         let (flow, spy, root) = makeFlow()
         defer { try? FileManager.default.removeItem(at: root) }
         await flow.requestAccessThenScan()
-        await flow.prepareFocusedLivePreview(action: .compressLivePhoto, stillFrameTime: 0.75)
+        await flow.chooseLivePhotoAction(.compressLivePhoto, stillFrameTime: 0.75)
         let prepared = try #require(flow.focusedPreview)
         #expect(prepared.livePhotoStillFrameTime == 0.75)
         #expect(spy.liveCompressPlans.first?.stillFrameTime == 0.75)
 
-        flow.keepFocusedPreview()
+        flow.keepFocused()
         #expect(flow.focusedPreview == nil)
         #expect(spy.createdContexts.isEmpty)
         #expect(flow.report?.assets.first?.localIdentifier == "live-1")
+        #expect(flow.isKept(flow.report!.assets[0]))
+        #expect(!FileManager.default.fileExists(atPath: prepared.stagingDirectory.path))
     }
 
     @Test func editedLivePhotoOffersNoActions() async throws {
         let (flow, _, root) = makeFlow(edited: true)
         defer { try? FileManager.default.removeItem(at: root) }
         await flow.requestAccessThenScan()
-        #expect(!flow.canPrepareFocusedLivePreview)
+        #expect(flow.focusedAsset == nil)
+        #expect(!flow.canChooseLivePhotoAction)
+        #expect(!flow.canCompressFocused)
     }
 }

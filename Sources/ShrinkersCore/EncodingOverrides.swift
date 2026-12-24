@@ -103,38 +103,24 @@ public struct EncodingOverrides: Codable, Equatable, Sendable {
 
 public struct CompressionSettings: Codable, Equatable, Sendable {
     public var overrides: EncodingOverrides
-    public var autoReplaceAfterCompression: Bool
-    /// How many items the preparation stage compresses at once (1...4).
-    public var maxConcurrentCompressions: Int
-
-    public static let concurrencyRange = 1...4
+    public var photoFormat: PhotoOutputFormat
 
     public init(
         overrides: EncodingOverrides = .none,
-        autoReplaceAfterCompression: Bool = false,
-        maxConcurrentCompressions: Int = 1
+        photoFormat: PhotoOutputFormat = .matchOriginal
     ) {
         self.overrides = overrides
-        self.autoReplaceAfterCompression = autoReplaceAfterCompression
-        self.maxConcurrentCompressions = Self.clampConcurrency(maxConcurrentCompressions)
-    }
-
-    public static func clampConcurrency(_ value: Int) -> Int {
-        min(concurrencyRange.upperBound, max(concurrencyRange.lowerBound, value))
+        self.photoFormat = photoFormat
     }
 
     private enum CodingKeys: String, CodingKey {
-        case overrides, autoReplaceAfterCompression, maxConcurrentCompressions
+        case overrides, photoFormat
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         overrides = try container.decodeIfPresent(EncodingOverrides.self, forKey: .overrides) ?? .none
-        autoReplaceAfterCompression =
-            try container.decodeIfPresent(Bool.self, forKey: .autoReplaceAfterCompression) ?? false
-        maxConcurrentCompressions = Self.clampConcurrency(
-            try container.decodeIfPresent(Int.self, forKey: .maxConcurrentCompressions) ?? 1
-        )
+        photoFormat = try container.decodeIfPresent(PhotoOutputFormat.self, forKey: .photoFormat) ?? .matchOriginal
     }
 }
 

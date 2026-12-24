@@ -15,17 +15,18 @@ Part of [Lightfast](https://github.com/anthony-rm/lightfast) — [Keepers](https
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-blue)
 ![Swift 5.9](https://img.shields.io/badge/Swift-5.9-orange)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green)
-![Tests: 186](https://img.shields.io/badge/tests-186%20passing-brightgreen)
+![Tests: 219](https://img.shields.io/badge/tests-219%20passing-brightgreen)
 
-<img src="docs/assets/shrinkers-report.png" width="860" alt="Shrinkers scan report: estimated savings, videos/photos/Live Photos cards, largest items list and preview stage">
+<img src="docs/assets/shrinkers-report.png" width="860" alt="Shrinkers review workspace: savings and kind cards, largest items list, and the focused stage comparing original and compressed copy side by side">
 
 Status: early alpha, app version 0.2.0 — the v1 scope is feature-complete.
 Also included: macOS 27 capability warnings, native PhotoKit captions/keywords
-on macOS 27, optional 12 MP photo downscaling and optional parallel
-compressions. Product intent:
+on macOS 27, optional 12 MP photo downscaling, and the single-stage review
+workspace. Product intent:
 [`docs/intent/shrinkers-intent.md`](docs/intent/shrinkers-intent.md);
 implementation decisions:
-[`docs/specs/v1-implementation-notes.md`](docs/specs/v1-implementation-notes.md).
+[`docs/specs/v1-implementation-notes.md`](docs/specs/v1-implementation-notes.md)
+and [`docs/specs/review-redesign.md`](docs/specs/review-redesign.md).
 Interface languages: English, French, German, Spanish, Japanese and Simplified
 Chinese.
 
@@ -41,7 +42,7 @@ replace the oversized originals — only after you've seen the result.
 
 - **Your media stays on your Mac.** No account, no server, no telemetry, no
   ads. No network code and no analytics SDKs; iCloud-only originals are
-  downloaded through PhotoKit only when you ask to preview or compress them.
+  downloaded through PhotoKit only when you ask to compress them.
 - **Nothing is removed until its replacement is verified.** The smaller copy
   is written, checked and shown to you first; if any check fails, the original
   stays.
@@ -55,11 +56,11 @@ replace the oversized originals — only after you've seen the result.
 
 ## A look inside
 
-<img src="docs/assets/shrinkers-preview.png" width="860" alt="Before/after preview in the main window: original on the left, compressed copy on the right, verified facts and real saving below">
+<img src="docs/assets/shrinkers-compare.png" width="860" alt="Comparison window: original on the left, compressed copy on the right, verified facts and real saving below">
 
 <img src="docs/assets/shrinkers-history.png" width="860" alt="History sheet: space freed, replaced and kept items, undo available while backups are kept">
 
-<img src="docs/assets/shrinkers-onboarding.png" width="520" alt="Onboarding: scan large photos and videos, nothing changes until you approve each copy">
+<img src="docs/assets/shrinkers-onboarding.png" width="520" alt="Onboarding: scan large photos and videos, nothing changes until you replace">
 
 *(Screenshots are captured from the built-in demo library using `--demo`; no personal photos are involved.)*
 
@@ -73,65 +74,83 @@ replace the oversized originals — only after you've seen the result.
   PhotoKit. The last scan is cached: an unchanged library reopens in about
   0.2 s, and after edits only new or modified items are re-read.
 - **Estimates.** Presets **High quality**, **Balanced** and **Smallest
-  files** with estimated savings by Videos, Photos and Live Photos (Live
-  Photos are chosen per item in the preview, not bulk-selected). Every preset
+  files** with estimated savings by Videos, Photos and Live Photos (unedited
+  Live Photos are handled on the stage: Convert to Still or Compress Live
+  Photo). Every preset
   keeps the original pixel dimensions by default; **Smallest files** can
   optionally downscale 4K-and-larger videos to 1080p and photos above 12 MP to
   12 MP. Video bitrate targets
   scale with pixel count and frame rate (4K/30 HEVC ~12.4 / ~7.0 / ~3.5
   Mbps); photo quality is 90% / 80% / 65%.
-- **Delete unwanted items.** Select items and use **Delete…** in the bottom
-  bar, or **Delete…** on the preview footer / row context menu for a single
-  item (including Live Photos and skipped items). Photos items go to
+- **Delete unwanted items.** Use **Delete…** on the stage footer or an item's
+  row context menu (including Live Photos and items the encoder can't shrink).
+  Photos items go to
   **Recently Deleted** through PhotoKit (recoverable for 30 days); folder
   files go to the **Trash**. A confirmation states the freed space and where
   to recover; deleted items are recorded in History and the report updates
   immediately.
-- **Preview right in the main window.** As soon as the library opens, the
-  largest item is shown in a preview stage (photos zoom, videos start playing
-  automatically when focused) beside a
-  thumbnail list of the largest items; click any row to preview it, tick its
-  checkbox to include it; your ticks resume after relaunch while the library is
-  unchanged. Nothing is selected when a scan opens. Bulk selection: **All**,
-  **None**, **Invert** above the item list; click a **Videos / Photos**
-  category card to select or deselect that whole kind; ⌘A / ⇧⌘A / ⌥⌘A in
-  the Edit menu.
-- **Preview the compressed version before replacing, right on the main screen.**
-  With an item focused, **Preview Compressed** encodes a verified copy into
-  staging (the library is untouched) and turns the stage into a before/after
-  comparison: original on the left, compressed result on the right, with a
-  draggable centre bar, pinch/scroll/double-click zoom, a 100% button for
-  actual-pixel inspection, and a Difference toggle (photos) that shows the
-  pixel changes amplified ×32 on black; the verified facts and real saving
-  sit underneath. Videos autoplay in sync with a play button and
-  scrubber. Choose **Keep Original** (discard the staged copy) or **Replace
-  Original**; only that click replaces the item in Photos, and the list updates
-  in place with the new compressed size. Changing focus or settings discards
-  the staged preview. Edited items still require the edits disclosure before
-  replacement.
+- **Review one item at a time.** The scan opens on the review workspace:
+  estimated savings, the three kind cards and the largest items list on the
+  left at one shared width, and a stage for the focused item filling the
+  rest of the window. Only items estimated to shrink are listed, largest
+  first; the kind cards filter the list to Videos, Photos or Live Photos;
+  nothing is pre-selected. The first shrinkable item is focused when a scan
+  finishes; click any row, or use ↓/↑ or ←/→ to move focus.
+- **Compress, compare, decide.** **Compress** (C) encodes a verified copy
+  into staging — the library is untouched — showing iCloud download (if any)
+  and encode progress, then turns the stage into a before/after comparison:
+  original on the left, compressed result on the right, with synced zoom/pan
+  (pinch, scroll, double-click, a 100% button, and a **Difference** toggle
+  for photos that amplifies pixel changes ×32 on black) or synced playback
+  with a play button and scrubber for videos; the verified facts and real
+  saving sit underneath. **Keep** (K) needs no encoding; it is remembered
+  per asset across scans, sessions and presets, so future scans skip the
+  item. Kept items stay out of the list unless **Show kept** is on, where
+  they show as Kept with an un-keep action (nothing to discard — it was
+  never encoded); explicit Keeps are logged in History immediately.
+  **Replace** (R) marks the verified copy; it does not touch the library
+  yet. Deciding advances to the next undecided item.
+- **Commit as a checkpoint.** Items marked Replace keep their staged copy
+  until commit, so revisiting shows the comparison instantly; undecided
+  items release theirs when focus moves and re-encode on return. The
+  bottom-bar button reads **Replace N originals · free X** and is available
+  at any time; undecided items are untouched. If any marked item has edits,
+  one disclosure sheet lists them before the run (replacing removes the
+  unedited original and Photos' revert). The run uses the fail-closed
+  per-item replacement on the progress screen with **Stop after current
+  item**; after it, a short notice says **Replaced N originals · freed X**,
+  the list updates in place, focus moves to the next undecided item, and
+  reviewing continues — mark more and commit again. Changing the preset or
+  photo format discards staged copies and clears Replace marks; Keep marks
+  survive.
+- **Compare in its own window.** ⇧⌘F or the expand button on the comparison
+  opens a separate comparison window with the same side-by-side view and
+  mirrored controls (Compress, Keep, Replace, previous/next); put it in its
+  own full-screen space if you like. It shares state with the main window:
+  navigating there moves focus in the main window, closing the main window
+  closes it, and closing it returns to the main window on the same item.
 - **Live Photos, on your terms.** Focus an unedited Live Photo and choose
   **Convert to Still** (drops motion; becomes a regular photo) or **Compress
   Live Photo** (re-encodes both the still and motion so it stays a Live
   Photo). In either sheet choose **Original Photo** or scrub the motion clip
   under **Motion Frame** and use the current frame as the still; motion-frame
   stills are limited to the motion clip's pixel dimensions, shown in the
-  verified facts. Preview shows the still comparison; **Replace Original**
-  only after the copy reads back as the expected media type (including a
-  paired Live Photo). Edited Live Photos are skipped; use the preview stage
-  per item (bulk selection skips Live Photos).
-- **Compress first, replace later (batch).** Selecting several items and
-  pressing **Compress N items** prepares all verified copies without touching
-  your library, then opens a before/after **Preview** screen for the queue:
-  original on the left, compressed copy on the right, with a draggable centre
-  bar to wipe between them. Pinch, ⌥/⌘-scroll, double-click, drag or the
-  zoom/100% buttons zoom/pan; **Difference** shows amplified pixel changes
-  for photos; videos autoplay in sync with a play button and scrubber.
-  Press **Enter** for full-screen preview mode with the same bar and
-  Keepers-style navigation: ←/→ previous/next item, ↑/↓ previous/next media
-  kind, Space play/pause, Enter/Esc close. Each item gets **Keep Original** or
-  **Replace Original** — replacement in Photos and iCloud happens only on that
-  click. Bulk selection skips Live Photos; use the focused stage to handle
-  them individually.
+  verified facts. Choosing an action re-encodes the item and shows the
+  comparison; **Replace** then marks the copy for the next commit, which
+  imports it only after it reads back as the expected media type (including a
+  paired Live Photo). The chosen variant persists for the item for the
+  session and clears on a preset change, a new scan or a source change.
+  Edited Live Photos are skipped.
+- **Trim videos on stage.** Focus a regular video and press **Trim…** to drag
+  start and end handles over the timeline; dragging a handle pauses the
+  preview on that boundary frame (first kept frame for the start handle, last
+  kept frame for the end handle), and the sheet shows the selected runtime
+  and an estimated copy size. **Trim & Compress** encodes only that range at
+  the current preset and verifies the copy against the trimmed duration, then
+  shows the trimmed copy with its facts; **Replace** marks it for the next
+  commit, which moves the full original to Recently Deleted (undo restores
+  it in History). Live Photos and clips shorter than one second can't be
+  trimmed.
 - **Compress on-device.** Video → HEVC at the same resolution (unless the
   Smallest files 4K→1080p option is on), orientation and duration, audio
   kept, metadata copied. Photos → HEIC, JPEG or original format at original
@@ -139,17 +158,8 @@ replace the oversized originals — only after you've seen the result.
   to 12 MP** option is on; regular photos only, Live Photos keep full
   resolution). Already-AAC audio is passed through untouched; other
   audio is re-encoded to AAC at the source sample rate and mono/stereo layout
-  when supported. Edited items require explicit confirmation before the queue
-  starts.
-- **Trim videos in place.** Focus a regular video in the main stage and press
-  **Trim…** to drag start and end handles over the timeline; dragging a handle
-  pauses the preview on that boundary frame (first kept frame for the start
-  handle, last kept frame for the end handle), and the sheet shows the
-  selected runtime and an estimated copy size. **Trim & Compress** encodes
-  only that range at the current preset and verifies the copy against the
-  trimmed duration, then shows the trimmed copy with its facts; **Replace
-  Original** moves the full original to Recently Deleted and Undo restores
-  it. Live Photos and clips shorter than one second can't be trimmed.
+  when supported. Edited items require explicit confirmation before the
+  commit run starts.
 - **Verify fail-closed.** Copy must exist, be strictly smaller, decode fully,
   keep the expected dimensions (source, or 1080p / ~12 MP when the Smallest
   files downscale options are on), duration within 0.25 s of the source — or
@@ -169,10 +179,10 @@ replace the oversized originals — only after you've seen the result.
   kept (30 days, up to 5 GB). The undo copy of the original is restored with
   its metadata and albums, the compressed copy is removed.
 - **Power-user compression controls.** Compression Settings… (⌘,) offers
-  overrides on top of the preset: video codec HEVC or H.264, custom bits per
-  pixel per frame, keyframe interval, audio bitrate, photo quality, parallel
-  compressions (1–4 items at a time; one by default), and an option to
-  replace without opening the preview. **Downscale 4K to 1080p** and
+  overrides on top of the preset: photo output format (HEIC, JPEG or original
+  format), video codec HEVC or H.264, custom bits per
+  pixel per frame, keyframe interval, audio bitrate and photo quality.
+  **Downscale 4K to 1080p** and
   **Downscale photos to 12 MP** are explicit opt-ins for Smallest files only;
   other presets keep the original pixel dimensions. Average users only ever
   see the three presets.
@@ -187,13 +197,13 @@ replace the oversized originals — only after you've seen the result.
 - **Replacing originals in Photos requires macOS 27.** That is the first
   macOS with PhotoKit's synced-only iCloud lookup, which the fail-closed
   "copy is safely in iCloud before the original goes" check needs. On macOS
-  13–26 you can still scan, compress, preview and use folder sources in full;
+  13–26 you can still scan, compress, compare and use folder sources in full;
   Photos originals are kept, and the app says so on the start screen and on
   the report instead of failing at the end.
-- **Live Photos are handled one at a time.** Bulk selection skips them, and
-  edited Live Photos are skipped everywhere.
-- **Trimming is per video in the focused stage.** Bulk selection has no trim
-  step; trimmed copies keep the preset's bitrate for the kept range.
+- **Live Photos are handled one at a time on the stage.** Edited Live Photos
+  are skipped everywhere.
+- **Trimming is per video in the focused stage.** Trimmed copies keep the
+  preset's bitrate for the kept range.
 - **Undo is time- and size-limited.** Original backups are kept 30 days and
   up to 5 GB; older entries stay in History but can no longer be undone.
 - **Building from source needs the macOS 27 SDK** (Xcode 27 or macOS 27
@@ -249,11 +259,11 @@ Want to see it without touching your library?
 
 ```bash
 dist/Shrinkers.app/Contents/MacOS/Shrinkers --demo
-dist/Shrinkers.app/Contents/MacOS/Shrinkers --demo-focused-preview
-dist/Shrinkers.app/Contents/MacOS/Shrinkers --demo-preview
+dist/Shrinkers.app/Contents/MacOS/Shrinkers --demo-compress
+dist/Shrinkers.app/Contents/MacOS/Shrinkers --demo-compare
 ```
 
-`--demo` runs a generated in-memory library; `--demo-onboarding`, `--demo-history`, `--demo-settings`, `--demo-disclosure`, `--demo-delete`, `--demo-live`, `--demo-preview-photo` and `--demo-compress` cover the other screens, and `--demo-snapshot <dir>` renders them to PNGs without a display.
+`--demo` runs a generated in-memory library; `--demo-onboarding`, `--demo-history`, `--demo-settings`, `--demo-disclosure`, `--demo-delete`, `--demo-live`, `--demo-compress`, `--demo-compare`, `--demo-keep` and `--demo-commit` cover the other screens and states, and `--demo-snapshot=<dir>` renders them to PNGs without a display.
 
 ## Build, test, verify
 
@@ -263,7 +273,7 @@ dist/Shrinkers.app/Contents/MacOS/Shrinkers --demo-preview
 ./scripts/build_swift_app.sh --launch   # build + smoke-launch
 ```
 
-The test suite runs with Swift Testing on the Command Line Tools (186 tests, 34 suites) and covers scan reports and savings estimates, presets and encoding overrides, selection rules, scan cache and progress, the fail-closed replacement pipeline, metadata verification, verification rules, video trimming, Live Photo flows, focused preview and undo, preview navigation, bulk selection and deletion, the encode pipeline, photo and video downscaling, parallel compressions, machine capability gating, folder sources, and the read-only Photos database facts and metadata. CI runs the same verify script and builds the app on the `xcode-27` runner.
+The test suite runs with Swift Testing on the Command Line Tools (219 tests, 41 suites) and covers scan reports and savings estimates, presets and encoding overrides, selection rules, scan cache and progress, the fail-closed replacement pipeline, metadata verification, verification rules, video trimming, Live Photo flows, the review stage and focus, commit checkpoints, undo, deletion, the encode pipeline, photo and video downscaling, machine capability gating, folder sources, and the read-only Photos database facts and metadata. CI runs the same verify script and builds the app on the `xcode-27` runner.
 
 Releases follow [docs/RELEASING.md](docs/RELEASING.md): bump both version strings in `scripts/build_swift_app.sh`, add notes under `docs/releases/`, then run `./scripts/release.sh X.Y.Z` (or `--dry-run` to preview). It tags, publishes the GitHub release, and updates the Lightfast Homebrew tap.
 
@@ -271,14 +281,14 @@ Releases follow [docs/RELEASING.md](docs/RELEASING.md): bump both version string
 
 Four SwiftPM targets with boundaries enforced by `scripts/verify_swift.sh`:
 
-- **`Sources/ShrinkersCore`** — pure Foundation. `AssetSnapshot`, `ScanReport`, `SavingsEstimator`, `Preset`, `SelectionRules`, `ScanCache`, `ReplacementPipeline` (prepare → preview → replace, undo backups, history), `VerificationRules`, `MetadataVerification`, Live Photo plans, `VideoDownscale`, `PhotoDownscale`, `MachineCapabilities`, and `ShrinkersFlow` — the entire UI state machine as one testable `ObservableObject`. Every rule is unit-tested without a photo library.
-- **`Sources/ShrinkersPhotoKit`** — the only code that imports Photos: the library adapter, original exporter, replacement service (import copy, metadata read-back, iCloud sync gate), read-only Photos database facts and metadata, and the preview media loader.
+- **`Sources/ShrinkersCore`** — pure Foundation. `AssetSnapshot`, `ScanReport`, `SavingsEstimator`, `Preset`, `SelectionRules`, `ScanCache`, `ReplacementPipeline` (stage → commit → replace, undo backups, history), `ReviewSession` (persistent Keep memory), `VerificationRules`, `MetadataVerification`, Live Photo plans, `VideoDownscale`, `PhotoDownscale`, `MachineCapabilities`, and `ShrinkersFlow` — the entire UI state machine as one testable `ObservableObject`. Every rule is unit-tested without a photo library.
+- **`Sources/ShrinkersPhotoKit`** — the only code that imports Photos: the library adapter, original exporter (with download progress), replacement service (import copy, metadata read-back, iCloud sync gate), read-only Photos database facts and metadata, and the preview media loader.
 - **`Sources/ShrinkersEncode`** — AVFoundation + ImageIO: media probe, video and photo transcoders, Live Photo encoder, folder source.
-- **`Sources/ShrinkersApp`** — the SwiftUI shell: report workspace with preview stage, before/after comparison, batch preview, history, settings, edited-item disclosure, onboarding, keyboard bridge, localized resources, and the `--demo` library.
+- **`Sources/ShrinkersApp`** — the SwiftUI shell: review workspace with the focused stage, side-by-side comparison and its separate window, history, settings, edited-item disclosure, onboarding, keyboard bridge, localized resources, and the `--demo` library.
 
-Data lives in `~/Library/Application Support/Shrinkers/` (history, session, prepared runs, backups). Nothing is uploaded anywhere.
+Data lives in `~/Library/Application Support/Shrinkers/` (history, review session keep marks, backups). Nothing is uploaded anywhere.
 
-More reading: [product intent](docs/intent/shrinkers-intent.md), [v1 implementation notes](docs/specs/v1-implementation-notes.md).
+More reading: [product intent](docs/intent/shrinkers-intent.md), [v1 implementation notes](docs/specs/v1-implementation-notes.md), [review redesign](docs/specs/review-redesign.md).
 
 ## Contributing
 

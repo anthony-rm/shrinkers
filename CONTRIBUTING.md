@@ -29,11 +29,11 @@ The app has a built-in demo library so you can work on UI without sharing or tou
 
 ```bash
 dist/Shrinkers.app/Contents/MacOS/Shrinkers --demo
-dist/Shrinkers.app/Contents/MacOS/Shrinkers --demo-focused-preview
-dist/Shrinkers.app/Contents/MacOS/Shrinkers --demo-preview
+dist/Shrinkers.app/Contents/MacOS/Shrinkers --demo-compress
+dist/Shrinkers.app/Contents/MacOS/Shrinkers --demo-compare
 ```
 
-`--demo-onboarding`, `--demo-history`, `--demo-settings`, `--demo-disclosure`, `--demo-delete`, `--demo-live` and `--demo-compress` make repeatable manual checks and screenshots possible. `--demo-snapshot <dir>` renders the demo screens to PNGs without touching Photos.
+`--demo-onboarding`, `--demo-history`, `--demo-settings`, `--demo-disclosure`, `--demo-delete`, `--demo-live`, `--demo-compress`, `--demo-compare`, `--demo-keep` and `--demo-commit` make repeatable manual checks and screenshots possible. `--demo-snapshot=<dir>` renders the demo screens to PNGs without touching Photos.
 
 ## Pull requests
 

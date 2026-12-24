@@ -398,15 +398,29 @@ private func videoStats(bytes: Int64, duration: TimeInterval = 60, width: Int = 
 
         let session = ReviewSession(
             fingerprint: "abc",
-            decisions: ["a": .compress, "b": .keep],
+            keptIdentifiers: ["a", "b"],
             savedAt: Date(timeIntervalSince1970: 1_700_000_000)
         )
         store.save(session)
         let loaded = store.load()
         #expect(loaded?.fingerprint == "abc")
-        #expect(loaded?.decisions == ["a": .compress, "b": .keep])
+        #expect(loaded?.keptIdentifiers == ["a", "b"])
 
         store.clear()
         #expect(store.load() == nil)
+    }
+
+    @Test func legacySessionWithoutKeepsDecodesEmpty() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("shrinkers-session-legacy-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("ReviewSession.json")
+        let legacy = Data(#"{"fingerprint":"abc","decisions":{"a":"compress","b":"keep"},"savedAt":1700000000}"#.utf8)
+        try legacy.write(to: url)
+        let store = ReviewSessionStore(fileURL: url)
+        let loaded = store.load()
+        #expect(loaded?.fingerprint == "abc")
+        #expect(loaded?.keptIdentifiers == [])
     }
 }

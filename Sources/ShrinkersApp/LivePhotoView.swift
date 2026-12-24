@@ -215,7 +215,7 @@ struct LivePhotoActionSheet: View {
                 Button(localized("Cancel")) { onCancel() }
                     .nativeButton()
                     .keyboardShortcut(.cancelAction)
-                Button(localized("Preview")) {
+                Button(localized("Compress")) {
                     if picker.usesMotionFrame {
                         guard picker.player != nil else { return }
                         picker.pause()

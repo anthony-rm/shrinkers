@@ -9,14 +9,23 @@ Notable changes to Shrinkers, newest first. Versions are SemVer; every release a
 - **macOS 27 capability gate:** the UI names features this Mac cannot run (Photos replacement before macOS 27), disables them with the reason, and the flow refuses defensively; folder sources are unaffected.
 - **Native PhotoKit captions and keywords** on macOS 27, carried over on replacement.
 - **Optional 12 MP photo downscaling** for the Smallest files preset.
-- **Optional parallel compressions** (1–4 at a time) for batch preparation.
 - **Video trimming** in the focused stage before replacement, with a boundary-frame preview while dragging trim handles; trimming flows through encoding and verification.
+- **Persistent Keep memory:** a Keep is remembered per asset across scans, sessions and presets; kept items leave the list until **Show kept** is on, where they can be un-kept.
+- **Comparison window:** ⇧⌘F (or the expand button on the comparison) opens a separate window with the same side-by-side view and mirrored Compress, Keep, Replace and previous/next controls.
 - Lightfast suite identity: the About panel credits Lightfast, and Help has a Lightfast menu linking to Keepers, Shrinkers and the suite on GitHub.
 
 ### Changed
 
+- **Single-stage review workspace:** the report's left column holds the savings panel, kind filter cards and the largest-items list at one shared width, with a focused stage beside it. Compress stages a verified copy for the focused item, Replace marks it, and the bottom-bar commit replaces every marked item at once (checkpoint: keep reviewing and commit again). Items marked Replace keep their staged copy until commit; preset or photo-format changes discard staged copies and Replace marks but keep Keep marks.
+- Photo format moved from the report toolbar into Compression Settings.
+- Start-screen reassurance copy now says "Nothing changes until you replace."
 - CI runs on the Xcode 27 runner.
 - New app icon: a large photo print and a smaller copy of the same picture with an inward-chevron compress seal on a teal squircle tile — part of the shared Lightfast icon family with Keepers.
+
+### Removed
+
+- Batch Preview screen, per-item "Preview Compressed", bulk selection (All / None / Invert and ⌘A/⇧⌘A/⌥⌘A), "Keep all / Replace all remaining" and the post-run summary screen.
+- "Replace without preview" and "Parallel compressions" settings, and `PreparedRun.json`.
 
 ## [0.2.0] - 2026-12-23
 

@@ -6,6 +6,7 @@ import SwiftUI
 
 struct RootView: View {
     @ObservedObject var model: ShrinkersFlow
+    @StateObject private var comparisonWindow = ComparisonWindowController()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -22,12 +23,6 @@ struct RootView: View {
                     .transition(phaseTransition)
             case .compressing:
                 CompressingView(model: model)
-                    .transition(phaseTransition)
-            case .preview:
-                PreviewView(model: model)
-                    .transition(phaseTransition)
-            case .summary:
-                SummaryView(model: model)
                     .transition(phaseTransition)
             }
         }
@@ -76,6 +71,18 @@ struct RootView: View {
             if DemoMode.isActive {
                 DemoMode.applySceneIfNeeded(phase: phase, model: model)
             }
+        }
+        .background(
+            WindowReader { window in
+                comparisonWindow.attach(mainWindow: window)
+            }
+            .frame(width: 0, height: 0)
+        )
+        .onAppear {
+            comparisonWindow.sync(isPresented: model.comparisonWindowOpen, model: model)
+        }
+        .onChange(of: model.comparisonWindowOpen) { open in
+            comparisonWindow.sync(isPresented: open, model: model)
         }
         .task {
             if DemoMode.snapshotDirectory != nil {
@@ -172,7 +179,7 @@ struct OnboardingView: View {
             HStack(spacing: 6) {
                 Image(systemName: "checkmark.shield.fill")
                     .foregroundStyle(Self.brand)
-                Text(localized("Nothing changes until you approve each copy."))
+                Text(localized("Nothing changes until you replace."))
                     .foregroundStyle(.secondary)
             }
             .font(.callout)
@@ -467,7 +474,6 @@ struct ShrinkersDesktopApp: App {
                 services: services,
                 sessionStore: ReviewSessionStore(),
                 settingsStore: CompressionSettingsStore(),
-                preparedRunStore: PreparedRunStore(),
                 capabilities: capabilities,
                 tokens: adapter,
                 scanCache: ScanCacheStore.defaultStore()
@@ -476,7 +482,7 @@ struct ShrinkersDesktopApp: App {
         }
     }
 
-    private var canBulkSelect: Bool {
+    private var canReview: Bool {
         model.phase == .report && model.report != nil
     }
 
@@ -514,27 +520,30 @@ struct ShrinkersDesktopApp: App {
                 .disabled(!model.canUndoLastReplacement)
             }
             CommandGroup(replacing: .pasteboard) {
-                Button("Select All") {
-                    model.selectAll()
+                Button("Keep") {
+                    model.keepFocused()
                 }
-                .keyboardShortcut("a", modifiers: .command)
-                .disabled(!canBulkSelect)
-                Button("Deselect All") {
-                    model.deselectAll()
+                .disabled(!canReview)
+                Button("Compress") {
+                    Task { await model.compressFocused() }
                 }
-                .keyboardShortcut("a", modifiers: [.command, .shift])
-                .disabled(!canBulkSelect)
-                Button("Invert Selection") {
-                    model.invertSelection()
+                .disabled(!canReview || !model.canCompressFocused)
+                Button("Replace") {
+                    model.markFocusedForReplacement()
                 }
-                .keyboardShortcut("a", modifiers: [.command, .option])
-                .disabled(!canBulkSelect)
+                .disabled(!canReview || !model.canReplaceFocused)
                 Divider()
-                Button("Delete Selected…") {
-                    model.requestDeletionOfSelected()
+                Button("Comparison Window") {
+                    model.toggleComparisonWindow()
                 }
-                .keyboardShortcut(.delete, modifiers: [])
-                .disabled(!canBulkSelect || model.selectedItems.isEmpty || model.isDeleting)
+                .keyboardShortcut("f", modifiers: [.command, .shift])
+                .disabled(model.phase != .report
+                          || (model.comparisonWindowOpen == false && !model.canOpenComparisonWindow))
+                Divider()
+                Button("Delete Focused Item…") {
+                    if let asset = model.focusedAsset { model.requestDeletion(of: asset) }
+                }
+                .disabled(!canReview || model.focusedAsset == nil || model.isDeleting)
             }
             CommandGroup(replacing: .appSettings) {
                 Button("Compression Settings…") {

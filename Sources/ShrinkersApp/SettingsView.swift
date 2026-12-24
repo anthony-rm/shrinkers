@@ -19,27 +19,19 @@ struct CompressionSettingsView: View {
             Text("Compression settings")
                 .font(.title3.weight(.semibold))
 
-            Toggle("Replace without preview", isOn: $model.autoReplaceAfterCompression)
-                .disabled(model.photosReplacementBlockedReason != nil)
-                .help(model.photosReplacementBlockedReason
-                      ?? "Compressed items go straight to Photos instead of opening the side-by-side preview.")
-
             HStack(spacing: 12) {
-                Text("Parallel compressions")
+                Text("Photo format")
                     .frame(width: 168, alignment: .leading)
-                Picker("Parallel compressions", selection: $model.maxConcurrentCompressions) {
-                    Text("One at a time").tag(1)
-                    Text("2 at a time").tag(2)
-                    Text("3 at a time").tag(3)
-                    Text("4 at a time").tag(4)
+                Picker("Photo format", selection: $model.photoFormat) {
+                    Text(localized("HEIC")).tag(PhotoOutputFormat.heic)
+                    Text(localized("JPEG")).tag(PhotoOutputFormat.jpeg)
+                    Text(localized("Original format")).tag(PhotoOutputFormat.matchOriginal)
                 }
                 .labelsHidden()
                 .frame(width: 180)
                 Spacer()
             }
-            .help("How many items are compressed at once. Default: one at a time.")
-
-            Divider()
+            .help(localized("Format of the compressed photo copy."))
 
             Text("Video")
                 .font(.headline)
@@ -149,7 +141,7 @@ struct CompressionSettingsView: View {
                     model.resetCompressionSettings()
                 }
                 .nativeButton()
-                .disabled(model.encodingOverrides.isDefault && !model.autoReplaceAfterCompression)
+                .disabled(model.encodingOverrides.isDefault && model.photoFormat == .matchOriginal)
                 Spacer()
                 Button("Done") {
                     model.settingsPresented = false

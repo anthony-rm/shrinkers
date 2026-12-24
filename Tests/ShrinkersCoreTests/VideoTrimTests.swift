@@ -213,19 +213,27 @@ import Testing
         #expect(flow.focusedAsset?.localIdentifier == "vid-1")
         #expect(flow.canTrimFocusedAsset)
 
-        await flow.prepareTrimmedFocusedPreview(range: TrimRange(start: 5, duration: 10))
+        await flow.trimFocused(range: TrimRange(start: 5, duration: 10))
         let prepared = try #require(flow.focusedPreview)
         #expect(prepared.trimRange == TrimRange(start: 5, duration: 10))
         #expect(spy.compressTrimRanges == [TrimRange(start: 5, duration: 10)])
         #expect(spy.verifyExpectedDurations == [10])
-        #expect(!flow.canTrimFocusedAsset, "no trim action while a preview is staged")
+        #expect(flow.variants["vid-1"]?.trimRange == TrimRange(start: 5, duration: 10))
+        #expect(flow.canTrimFocusedAsset)
 
-        flow.keepFocusedPreview()
+        // Choosing another range rewrites the planned output and re-encodes.
+        await flow.trimFocused(range: TrimRange(start: 1, duration: 5))
+        #expect(flow.focusedPreview?.trimRange == TrimRange(start: 1, duration: 5))
+        #expect(spy.compressTrimRanges.count == 2)
+
+        // A preset change discards the staged copy and the variant.
+        flow.preset = .balanced
         #expect(flow.focusedPreview == nil)
+        #expect(flow.variants.isEmpty)
         #expect(flow.canTrimFocusedAsset)
     }
 
-    @Test func trimIsOnlyOfferedForRegularVideos() async {
+    @Test func trimIsOnlyOfferedForRegularVideos() async throws {
         let photo = AssetSnapshot(
             localIdentifier: "photo", pixelWidth: 4032, pixelHeight: 3024,
             byteSize: 20_000_000, uniformTypeIdentifier: "public.heic"
@@ -244,7 +252,7 @@ import Testing
             await flow.requestAccessThenScan()
             #expect(flow.focusedAsset?.localIdentifier == asset.localIdentifier)
             #expect(!flow.canTrimFocusedAsset)
-            await flow.prepareTrimmedFocusedPreview(range: TrimRange(start: 0, duration: 0.5))
+            await flow.trimFocused(range: TrimRange(start: 0, duration: 0.5))
             #expect(flow.focusedPreview == nil)
             #expect(spy.compressTrimRanges.isEmpty)
         }

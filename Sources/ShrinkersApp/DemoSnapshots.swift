@@ -39,19 +39,29 @@ enum DemoSnapshots {
 
         let window = CGSize(width: 1100, height: 860)
         // The offscreen renderer cannot draw AVPlayer, so the report snapshot
-        // focuses a photo and shows the real main-window preview stage.
+        // focuses a photo and shows the real main-window stage.
         if let photo = model.report?.assets.first(where: { !$0.isVideo }) {
             model.focus(on: photo)
         }
         render(ReportView(model: model), size: window, name: "report", in: directory)
 
+        // Compress the focused photo: the stage swaps to the side-by-side
+        // comparison; capture the stage and the comparison window content.
+        await model.compressFocused()
+        if let preview = model.focusedPreview {
+            render(ReportView(model: model), size: window, name: "comparison", in: directory)
+            render(ComparisonWindowView(model: model), size: window, name: "comparison-window", in: directory)
+            print("comparison snapshot: staged \(preview.copyBytes) bytes")
+            model.keepFocused()
+        }
+
         // Trim the shortest demo video and capture the focused stage with the
-        // verified trimmed copy, then discard the copy without replacing.
+        // trimmed copy, then discard it without keeping the item.
         if let video = model.report?.assets.first(where: {
             $0.kind == .video && !$0.hasAdjustments && $0.localIdentifier == "demo-video-6"
         }) {
             model.focus(on: video)
-            await model.prepareTrimmedFocusedPreview(range: TrimRange(start: 1, duration: 2))
+            await model.trimFocused(range: TrimRange(start: 1, duration: 2))
             if let preview = model.focusedPreview, let source = await DemoMode.previewFile(for: video) {
                 render(ReportView(model: model), size: window, name: "trim-preview", in: directory)
                 render(
@@ -63,17 +73,21 @@ enum DemoSnapshots {
                 )
                 print("trim snapshot: prepared \(preview.copyBytes) bytes, range \(String(describing: preview.trimRange))")
             }
-            model.keepFocusedPreview()
+            model.focus(on: model.report?.assets.first(where: { !$0.hasAdjustments && $0.kind == .photo }) ?? video)
         }
 
-        // Explicit threshold for this scripted demo so the edited demo video
-        // is selected and the queue stops on the disclosure sheet instead.
-        model.threshold = SelectionRules.defaultThreshold
-        await model.startQueue()
-        if model.editedDisclosurePresented {
-            render(EditedDisclosureView(model: model), size: CGSize(width: 460, height: 300),
-                   name: "disclosure", in: directory)
-            model.cancelEditedDisclosure()
+        // Edited items: compress and mark the edited demo video, then stop on
+        // the disclosure summary sheet before the commit run.
+        if let edited = model.report?.assets.first(where: { $0.hasAdjustments && $0.kind == .video }) {
+            model.focus(on: edited)
+            await model.compressFocused()
+            model.markFocusedForReplacement()
+            await model.requestCommit()
+            if model.editedDisclosurePresented {
+                render(EditedDisclosureView(model: model), size: CGSize(width: 500, height: 360),
+                       name: "disclosure", in: directory)
+                await model.confirmEditedDisclosureAndCommit()
+            }
         }
 
         model.showHistory()
@@ -81,25 +95,27 @@ enum DemoSnapshots {
                name: "history", in: directory)
         model.dismissHistory()
 
-        // Keep edited items out of the snapshot queue, then prepare copies
-        // and capture the preparation screen and the side-by-side preview.
-        for asset in model.report?.assets ?? [] where asset.hasAdjustments {
-            model.setDecision(.keep, for: asset)
+        // Mark two more items Replace, commit them, and capture the progress
+        // screen plus the report afterwards (snapshot popup included).
+        var marked = 0
+        for asset in model.report?.assets ?? [] {
+            guard marked < 2, !asset.hasAdjustments, model.isWalkMember(asset),
+                  !model.isKept(asset), !model.isReplaceMarked(asset) else { continue }
+            model.focus(on: asset)
+            await model.compressFocused()
+            model.markFocusedForReplacement()
+            marked += 1
         }
-        let prepareTask = Task { await model.startQueue() }
+        let commitTask = Task { await model.requestCommit() }
         var spins = 0
         while model.phase != .compressing && spins < 200 {
-            try? await Task.sleep(nanoseconds: 10_000_000)
+            try? await Task.sleep(nanoseconds: 5_000_000)
             spins += 1
         }
         try? await Task.sleep(nanoseconds: 40_000_000)
         render(CompressingView(model: model), size: window, name: "compressing", in: directory)
-        await prepareTask.value
-        if model.phase == .preview {
-            render(PreviewView(model: model), size: window, name: "preview", in: directory)
-            await model.approveAllRemainingPreviews()
-        }
-        render(SummaryView(model: model), size: window, name: "summary", in: directory)
+        await commitTask.value
+        render(ReportView(model: model), size: window, name: "report-after-commit", in: directory)
 
         model.showHistory()
         render(HistoryView(model: model), size: CGSize(width: 680, height: 620),

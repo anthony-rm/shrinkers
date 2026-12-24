@@ -67,24 +67,32 @@ private final class FixedLoader: LibraryLoader, @unchecked Sendable {
         #expect(harness.flow.phase == .report)
         #expect(harness.flow.photosReplacementBlockedReason != nil)
 
-        harness.flow.selectAll()
-        await harness.flow.startQueue()
+        // Compressing still works locally; marking for replacement and
+        // committing must refuse without touching Photos.
+        await harness.flow.compressFocused()
+        #expect(harness.flow.focusedPreview != nil)
+        #expect(!harness.flow.canReplaceFocused)
+        harness.flow.markFocusedForReplacement()
+        #expect(harness.flow.markedReplacementCount == 0)
+        await harness.flow.requestCommit()
         #expect(harness.flow.phase == .report)
         #expect(harness.flow.run == nil)
-        #expect(harness.spy.exportCallCount == 0)
+        #expect(harness.spy.createdContexts.isEmpty)
+        #expect(harness.spy.deletedIdentifierBatches.isEmpty)
     }
 
     @Test func focusedReplacementIsBlockedWithoutTouchingPhotos() async throws {
         let harness = makeHarness(capabilities: withoutReplacement)
         defer { try? FileManager.default.removeItem(at: harness.root) }
         await harness.flow.requestAccessThenScan()
-        await harness.flow.prepareFocusedPreview()
+        await harness.flow.compressFocused()
         #expect(harness.flow.focusedPreview != nil)
 
-        await harness.flow.replaceFocusedPreview()
+        harness.flow.markFocusedForReplacement()
 
-        #expect(harness.flow.focusedPreviewFailure == harness.flow.photosReplacementBlockedReason)
+        #expect(harness.flow.markedReplacementCount == 0)
         #expect(harness.flow.focusedPreview != nil)
+        #expect(!harness.flow.canReplaceFocused)
         #expect(harness.spy.createdContexts.isEmpty)
         #expect(harness.spy.deletedIdentifierBatches.isEmpty)
     }

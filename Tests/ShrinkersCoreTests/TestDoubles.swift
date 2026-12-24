@@ -31,6 +31,7 @@ final class ReplacementSpy: @unchecked Sendable {
     var liveStateOverride: LiveOriginalState?
     var deleteOutcome: DeletionOutcome?
     var deleteError: Error?
+    var deleteDelayNanoseconds: UInt64 = 0
     var verifyOutputKindResult = true
 
     // Recorded calls
@@ -335,6 +336,9 @@ private struct SpyPhotos: PhotosReplacing {
     }
 
     func deleteOriginals(_ identifiers: [String]) async throws -> DeletionOutcome {
+        if spy.deleteDelayNanoseconds > 0 {
+            try? await Task.sleep(nanoseconds: spy.deleteDelayNanoseconds)
+        }
         spy.recordDeletion(identifiers)
         if let error = spy.deleteError { throw error }
         if let outcome = spy.deleteOutcome { return outcome }

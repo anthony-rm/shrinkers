@@ -71,9 +71,8 @@ import Testing
         defer { try? FileManager.default.removeItem(at: harness.root) }
         let flow = harness.flow
 
-        #expect(flow.selectedIdentifiers.isEmpty)
-        flow.selectAll()
-        flow.requestDeletionOfSelected()
+        #expect(flow.keptIdentifiers.isEmpty)
+        flow.requestDeletion(of: flow.report!.assets)
         #expect(flow.deletionConfirmationPresented)
         #expect(Set(flow.pendingDeletion.map(\.localIdentifier)) == ["v1", "p1"])
         #expect(flow.deletionCandidateBytes == 280_000_000)
@@ -92,7 +91,6 @@ import Testing
         defer { try? FileManager.default.removeItem(at: harness.root) }
         let flow = harness.flow
         #expect(flow.focusedIdentifier == "v1")
-        flow.setDecision(.keep, for: flow.report!.assets[1])
 
         flow.requestDeletion(of: flow.report!.assets[0])
         #expect(flow.pendingDeletion.map(\.localIdentifier) == ["v1"])
@@ -102,7 +100,6 @@ import Testing
         #expect(flow.report?.assets.map(\.localIdentifier) == ["p1"])
         #expect(flow.focusedIdentifier == "p1")
         #expect(flow.decisions["v1"] == nil)
-        #expect(flow.decisions["p1"] == .keep)
         #expect(flow.phase == .report)
         #expect(flow.deletionFailureMessage == nil)
         #expect(!flow.deletionConfirmationPresented)
@@ -140,8 +137,7 @@ import Testing
         defer { try? FileManager.default.removeItem(at: harness.root) }
         harness.spy.deleteOutcome = DeletionOutcome(deleted: ["v1"], failed: ["p1": "No access."])
         let flow = harness.flow
-        flow.selectAll()
-        flow.requestDeletionOfSelected()
+        flow.requestDeletion(of: flow.report!.assets)
         await flow.confirmDeletion()
 
         #expect(flow.report?.assets.map(\.localIdentifier) == ["p1"])
@@ -160,8 +156,7 @@ import Testing
             deleted: [], failed: ["v1": "No access.", "p1": "No access."]
         )
         let flow = harness.flow
-        flow.selectAll()
-        flow.requestDeletionOfSelected()
+        flow.requestDeletion(of: flow.report!.assets)
         await flow.confirmDeletion()
 
         #expect(flow.report?.assetCount == 2)

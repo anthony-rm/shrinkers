@@ -1,13 +1,5 @@
 import Foundation
 
-/// How many of a media kind's selectable items are currently in the queue.
-public enum KindSelectionState: Equatable, Sendable {
-    case unavailable
-    case none
-    case partial
-    case all
-}
-
 public struct RunProgress: Equatable, Sendable {
     public let total: Int
     public let completed: Int
@@ -24,7 +16,43 @@ public struct RunProgress: Equatable, Sendable {
     }
 }
 
-/// Onboarding → scanning → report → compressing → preview → summary.
+/// A variant the user picked for one item in the review session: a video
+/// trim range or a Live Photo outcome. Cleared on a preset change, a new scan
+/// or a source switch.
+public struct ReviewVariant: Equatable, Sendable {
+    public var trimRange: TrimRange?
+    public var livePhotoAction: LivePhotoAction?
+    public var livePhotoStillFrameTime: TimeInterval?
+
+    public init(
+        trimRange: TrimRange? = nil,
+        livePhotoAction: LivePhotoAction? = nil,
+        livePhotoStillFrameTime: TimeInterval? = nil
+    ) {
+        self.trimRange = trimRange
+        self.livePhotoAction = livePhotoAction
+        self.livePhotoStillFrameTime = livePhotoStillFrameTime
+    }
+}
+
+/// What one commit run did, for the text-only notice after it returns to the
+/// report.
+public struct CommitSummary: Equatable, Hashable, Sendable {
+    public let replacedCount: Int
+    public let freedBytes: Int64
+    public let failedCount: Int
+
+    public init(replacedCount: Int, freedBytes: Int64, failedCount: Int) {
+        self.replacedCount = replacedCount
+        self.freedBytes = freedBytes
+        self.failedCount = failedCount
+    }
+}
+
+/// Onboarding → scanning → report. Encoding and replacement both happen from
+/// the report's single stage: Compress encodes the focused item into staging,
+/// Replace marks it, and a commit run (`.compressing`) replaces every marked
+/// item through the fail-closed pipeline.
 /// ObservableObject rather than @Observable because the app floor is macOS 13.
 /// `@MainActor` so every UI mutation lands on one thread; library access and
 /// the replacement pipeline arrive through the Core seams.
@@ -35,8 +63,6 @@ public final class ShrinkersFlow: ObservableObject {
         case scanning
         case report
         case compressing
-        case preview
-        case summary
     }
 
     @Published public private(set) var phase: Phase = .onboarding
@@ -48,72 +74,54 @@ public final class ShrinkersFlow: ObservableObject {
     /// nil for the Photos library; the folder name for a plain-folder source.
     @Published public private(set) var sourceName: String?
     @Published public var preset: Preset = .keep4K {
-        didSet { if oldValue != preset { invalidateFocusedPreviewForSettings() } }
+        didSet { if oldValue != preset { settingsDidChange() } }
     }
     @Published public var photoFormat: PhotoOutputFormat = .matchOriginal {
-        didSet { if oldValue != photoFormat { invalidateFocusedPreviewForSettings() } }
+        didSet { if oldValue != photoFormat { settingsDidChange() } }
     }
-    /// Optional auto-select cutoff; nil (the default) selects nothing
-    /// implicitly, so the user opts every item in explicitly.
-    @Published public var threshold: Int64?
 
     /// Power-user tuning; average users only touch the preset.
     @Published public var encodingOverrides: EncodingOverrides = .none {
         didSet {
-            if oldValue != encodingOverrides {
-                persistSettings()
-                invalidateFocusedPreviewForSettings()
-            }
-        }
-    }
-    /// Power-user shortcut: skip the preview and replace immediately.
-    @Published public var autoReplaceAfterCompression = false {
-        didSet { if oldValue != autoReplaceAfterCompression { persistSettings() } }
-    }
-    /// How many items the preparation stage compresses at once (1...4).
-    @Published public var maxConcurrentCompressions = 1 {
-        didSet {
-            let clamped = CompressionSettings.clampConcurrency(maxConcurrentCompressions)
-            if clamped != maxConcurrentCompressions {
-                maxConcurrentCompressions = clamped
-                return
-            }
-            if oldValue != maxConcurrentCompressions { persistSettings() }
+            if oldValue != encodingOverrides { settingsDidChange() }
         }
     }
     @Published public var settingsPresented = false
 
-    /// A verified copy representing the focused item's compressed result,
-    /// staged only on disk for the main-window comparison. Never in Photos
-    /// until the user presses Replace Original.
-    @Published public private(set) var focusedPreview: PreparedItem?
-    @Published public private(set) var isPreparingFocusedPreview = false
-    @Published public private(set) var isApplyingFocusedReplacement = false
-    /// Why the compressed preview or its replacement was kept; shown in the stage.
-    @Published public private(set) var focusedPreviewFailure: String?
-    /// The result of the last main-window replacement, for the "Saved" line.
-    @Published public private(set) var lastReplacedFocusedItem: ItemRunResult?
-
-    @Published public private(set) var decisions: [String: ReviewDecision] = [:]
-    /// The item shown in the main-window preview stage.
+    /// Persistent keep memory: an explicit Keep survives scans, presets and
+    /// launches, so future walks skip the item.
+    @Published public private(set) var keptIdentifiers: Set<String> = []
+    /// Replace marks for the next commit; each one has a verified copy staged.
+    @Published public private(set) var replaceMarks: Set<String> = []
     @Published public private(set) var focusedIdentifier: String?
+    /// nil lists every kind; a kind chip narrows the walk to that kind.
+    @Published public var kindFilter: MediaKind?
+    @Published public var showsKept = false
+    /// Why an item could not be compressed (encode, size or verification).
+    @Published public private(set) var itemFailures: [String: String] = [:]
+
+    /// A verified copy standing in for the focused item's compressed result,
+    /// staged only on disk for the comparison. Never in Photos until a commit.
+    @Published public private(set) var focusedPreview: PreparedItem?
+    @Published public private(set) var isCompressingFocused = false
+    /// What the stage is waiting for: "Downloading from iCloud…" or "Compressing…".
+    @Published public private(set) var focusedCompressionLabel = ""
+    /// Why the focused item has no comparison; shown in the stage.
+    @Published public private(set) var focusedPreviewFailure: String?
+    /// Per-item session variants (trim range / Live Photo action).
+    @Published public private(set) var variants: [String: ReviewVariant] = [:]
+    @Published public var comparisonWindowOpen = false
 
     @Published public private(set) var run: RunProgress?
     @Published public private(set) var isStopping = false
     @Published public var editedDisclosurePresented = false
+    /// Result of the last commit, shown as a text-only popup on the report.
+    @Published public private(set) var lastCommit: CommitSummary?
+
     @Published public private(set) var pendingDeletion: [AssetSnapshot] = []
     @Published public var deletionConfirmationPresented = false
     @Published public private(set) var isDeleting = false
     @Published public var deletionFailureMessage: String?
-
-    @Published public private(set) var previewQueue: [PreparedItem] = []
-    @Published public private(set) var previewIndex = 0
-    /// Which item the preview UI is inspecting; starts at `previewIndex` and
-    /// can move over the remaining queue without deciding them.
-    @Published public private(set) var previewViewedIndex = 0
-    /// Keepers-style full-window inspection overlay (opened with Enter).
-    @Published public var previewFullscreen = false
-    @Published public private(set) var isApplyingPreviewDecision = false
 
     @Published public private(set) var historyEntries: [HistoryEntry] = []
     @Published public var historyPresented = false
@@ -130,25 +138,20 @@ public final class ShrinkersFlow: ObservableObject {
     private var services: ReplacementServices
     private var sessionStore: ReviewSessionStore?
     private let settingsStore: CompressionSettingsStore?
-    private let preparedRunStore: PreparedRunStore?
     private let tokens: (any LibraryChangeTokens)?
     private let scanCache: ScanCacheStore?
     private let cacheRevalidationDelayNanoseconds: UInt64
     private var scanGeneration = 0
     private var sessionFingerprint: String?
-    private var isRunningQueue = false
+    private var isCommitting = false
     private var stopRequested = false
-    private var previewResults: [ItemRunResult] = []
-    private var previewPlannedCount = 0
-    private var activeRunDirectory: URL?
-    private var focusedPreviewRunDirectory: URL?
-    private var focusedPreviewGeneration = 0
-    private var editedDisclosureAction: EditedDisclosureAction?
-
-    private enum EditedDisclosureAction: Equatable {
-        case queue
-        case focusedReplacement
-    }
+    private var compressionGeneration = 0
+    private var activeEncodeDirectory: URL?
+    /// Verified copies for items under review, keyed by asset. Items marked
+    /// Replace keep theirs until commit; kept and undecided items release at
+    /// the next focus move.
+    private var stagedItems: [String: PreparedItem] = [:]
+    private var stagedDirectories: [String: URL] = [:]
 
     public init(
         access: LibraryAccess,
@@ -156,7 +159,6 @@ public final class ShrinkersFlow: ObservableObject {
         services: ReplacementServices = .disabled(),
         sessionStore: ReviewSessionStore? = nil,
         settingsStore: CompressionSettingsStore? = nil,
-        preparedRunStore: PreparedRunStore? = nil,
         capabilities: MachineCapabilities = .unrestricted,
         tokens: (any LibraryChangeTokens)? = nil,
         scanCache: ScanCacheStore? = nil,
@@ -167,35 +169,44 @@ public final class ShrinkersFlow: ObservableObject {
         self.services = services
         self.sessionStore = sessionStore
         self.settingsStore = settingsStore
-        self.preparedRunStore = preparedRunStore
         self.capabilities = capabilities
         self.tokens = tokens
         self.scanCache = scanCache
         self.cacheRevalidationDelayNanoseconds = cacheRevalidationDelayNanoseconds
+        self.keptIdentifiers = Set(sessionStore?.load()?.keptIdentifiers ?? [])
         if let settings = settingsStore?.load() {
             self.encodingOverrides = settings.overrides
-            self.autoReplaceAfterCompression = settings.autoReplaceAfterCompression
-            self.maxConcurrentCompressions = CompressionSettings.clampConcurrency(
-                settings.maxConcurrentCompressions
-            )
+            self.photoFormat = settings.photoFormat
         }
     }
 
     // MARK: - Settings
 
     private func persistSettings() {
-        guard let settingsStore else { return }
-        settingsStore.save(CompressionSettings(
+        settingsStore?.save(CompressionSettings(
             overrides: encodingOverrides,
-            autoReplaceAfterCompression: autoReplaceAfterCompression,
-            maxConcurrentCompressions: maxConcurrentCompressions
+            photoFormat: photoFormat
         ))
     }
 
     public func resetCompressionSettings() {
         encodingOverrides = .none
-        autoReplaceAfterCompression = false
-        maxConcurrentCompressions = 1
+        photoFormat = .matchOriginal
+    }
+
+    private func settingsDidChange() {
+        persistSettings()
+        guard phase == .report else { return }
+        // A preset or format change invalidates every staged copy and Replace
+        // mark, and the variants were planned for the old setting. Keeps
+        // survive: they are preset-independent.
+        cancelInFlightEncode()
+        releaseAllStagedCopies()
+        replaceMarks.removeAll()
+        variants.removeAll()
+        itemFailures.removeAll()
+        lastCommit = nil
+        restoreStagedStateForFocus()
     }
 
     // MARK: - Scan
@@ -234,7 +245,6 @@ public final class ShrinkersFlow: ObservableObject {
         let status = await access.currentStatus()
         authorization = status
         guard status == .granted, phase == .onboarding, scanFailureMessage == nil else { return }
-        if restorePreparedRun() { return }
         await performScan()
     }
 
@@ -246,7 +256,8 @@ public final class ShrinkersFlow: ObservableObject {
         services: ReplacementServices,
         sourceName: String?
     ) async {
-        discardPreviewStaging()
+        cancelInFlightEncode()
+        releaseAllStagedCopies()
         self.access = access
         self.loader = loader
         self.services = services
@@ -254,11 +265,16 @@ public final class ShrinkersFlow: ObservableObject {
         self.sourceName = sourceName
         report = nil
         run = nil
-        decisions = [:]
+        keptIdentifiers = []
+        replaceMarks = []
+        variants = [:]
+        itemFailures = [:]
+        lastCommit = nil
         sessionFingerprint = nil
         focusedIdentifier = nil
         scanFailureMessage = nil
         editedDisclosurePresented = false
+        comparisonWindowOpen = false
         undoMessage = nil
         let status = await access.currentStatus()
         authorization = status
@@ -270,14 +286,14 @@ public final class ShrinkersFlow: ObservableObject {
     }
 
     public func rescan() async {
-        guard authorization == .granted, !isApplyingFocusedReplacement else { return }
-        invalidateFocusedPreview()
-        if phase == .summary || phase == .compressing || phase == .preview {
-            discardPreviewStaging()
-            run = nil
-            decisions = [:]
-            sessionFingerprint = nil
-        }
+        guard authorization == .granted, phase != .compressing else { return }
+        cancelInFlightEncode()
+        releaseAllStagedCopies()
+        replaceMarks = []
+        variants = [:]
+        itemFailures = [:]
+        lastCommit = nil
+        editedDisclosurePresented = false
         focusedIdentifier = nil
         await performScan()
     }
@@ -315,7 +331,8 @@ public final class ShrinkersFlow: ObservableObject {
     }
 
     private func runScan(useCache: Bool) async {
-        invalidateFocusedPreview()
+        cancelInFlightEncode()
+        releaseAllStagedCopies()
         phase = .scanning
         scanFailureMessage = nil
         scanGeneration += 1
@@ -432,65 +449,649 @@ public final class ShrinkersFlow: ObservableObject {
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: delay)
             guard let self, generation == self.scanGeneration,
-                  self.phase == .report, !self.isRunningQueue,
-                  !self.isPreparingFocusedPreview, self.focusedPreview == nil,
-                  !self.isApplyingFocusedReplacement else { return }
+                  self.phase == .report, !self.isCommitting,
+                  !self.isCompressingFocused, self.stagedItems.isEmpty,
+                  self.replaceMarks.isEmpty else { return }
             if !tokens.isUnchanged(since: token) {
                 await self.performScan(useCache: false)
             }
         }
     }
 
-    // MARK: - Selection
+    // MARK: - Walk
 
-    /// Live Photos, unknown sizes and items the current settings are not
-    /// expected to shrink can never enter the queue.
-    public func isSelectable(_ asset: AssetSnapshot) -> Bool {
-        asset.kind != .livePhoto
-            && asset.knownByteSize != nil
-            && SavingsEstimator.isEstimatedToShrink(asset, preset: preset, overrides: encodingOverrides)
+    /// Walk membership: items the current preset is estimated to shrink,
+    /// plus unedited Live Photos, which shrink once a stage variant is chosen.
+    public func isWalkMember(_ asset: AssetSnapshot) -> Bool {
+        guard asset.knownByteSize != nil else { return false }
+        if asset.kind == .livePhoto { return !asset.hasAdjustments }
+        return SavingsEstimator.isEstimatedToShrink(asset, preset: preset, overrides: encodingOverrides)
     }
 
-    public func isSelected(_ asset: AssetSnapshot) -> Bool {
-        guard isSelectable(asset) else { return false }
-        switch decisions[asset.localIdentifier] {
-        case .compress: return true
-        case .keep: return false
-        case nil:
-            guard let threshold else { return false }
-            return (asset.knownByteSize ?? 0) >= threshold
+    /// The queue, largest-first, narrowed by the kind chips.
+    public var walkAssets: [AssetSnapshot] {
+        let walk = (report?.assets ?? []).filter { isWalkMember($0) }
+        guard let kindFilter else { return walk }
+        return walk.filter { $0.kind == kindFilter }
+    }
+
+    public func toggleKindFilter(_ kind: MediaKind) {
+        kindFilter = kindFilter == kind ? nil : kind
+    }
+
+    /// What the item list shows: the walk minus kept items unless "Show kept"
+    /// reveals them.
+    public var listedAssets: [AssetSnapshot] {
+        let walk = walkAssets
+        if showsKept { return walk }
+        return walk.filter { !keptIdentifiers.contains($0.localIdentifier) }
+    }
+
+    public func isKept(_ asset: AssetSnapshot) -> Bool {
+        keptIdentifiers.contains(asset.localIdentifier)
+    }
+
+    public func isReplaceMarked(_ asset: AssetSnapshot) -> Bool {
+        replaceMarks.contains(asset.localIdentifier)
+    }
+
+    public func isDecided(_ asset: AssetSnapshot) -> Bool {
+        isKept(asset) || isReplaceMarked(asset)
+    }
+
+    public func failureReason(for asset: AssetSnapshot) -> String? {
+        itemFailures[asset.localIdentifier]
+    }
+
+    /// Decision map for tests and views: keeps and Replace marks together.
+    public var decisions: [String: ReviewDecision] {
+        var result: [String: ReviewDecision] = [:]
+        for id in keptIdentifiers { result[id] = .keep }
+        for id in replaceMarks { result[id] = .replace }
+        return result
+    }
+
+    // MARK: - Focus
+
+    /// The focused walk item; falls back to the first walk item that is not
+    /// kept or failed.
+    public var focusedAsset: AssetSnapshot? {
+        let assets = report?.assets ?? []
+        if let id = focusedIdentifier, let match = assets.first(where: { $0.localIdentifier == id }),
+           isWalkMember(match) {
+            return match
+        }
+        let walk = walkAssets
+        return walk.first(where: {
+            !keptIdentifiers.contains($0.localIdentifier) && itemFailures[$0.localIdentifier] == nil
+        }) ?? walk.first
+    }
+
+    public func focus(on asset: AssetSnapshot) {
+        guard phase == .report else { return }
+        guard focusedIdentifier != asset.localIdentifier else { return }
+        cancelInFlightEncode()
+        releaseStagedCopyForFocusMove(from: focusedIdentifier)
+        focusedIdentifier = asset.localIdentifier
+        restoreStagedStateForFocus()
+    }
+
+    public func focusNext() {
+        moveFocus(by: 1)
+    }
+
+    public func focusPrevious() {
+        moveFocus(by: -1)
+    }
+
+    /// Items focus can land on: unkept, unfailed walk members.
+    private func navigableWalk() -> [AssetSnapshot] {
+        walkAssets.filter {
+            !keptIdentifiers.contains($0.localIdentifier) && itemFailures[$0.localIdentifier] == nil
         }
     }
 
-    public var selectedItems: [AssetSnapshot] {
-        report?.assets.filter { isSelected($0) } ?? []
+    private func moveFocus(by delta: Int) {
+        guard phase == .report, report != nil else { return }
+        let navigable = navigableWalk()
+        guard !navigable.isEmpty else { return }
+        let currentID = focusedAsset?.localIdentifier
+        if let currentID, let index = navigable.firstIndex(where: { $0.localIdentifier == currentID }) {
+            let target = navigable[min(max(index + delta, 0), navigable.count - 1)]
+            if focusedIdentifier != target.localIdentifier { focus(on: target) }
+            return
+        }
+        // The focused item is kept or failed: step to the nearest navigable
+        // item in that direction, else the edge of the walk.
+        let walk = walkAssets
+        if let currentID, let raw = walk.firstIndex(where: { $0.localIdentifier == currentID }) {
+            let slice = delta > 0 ? Array(walk[(raw + 1)...]) : Array(walk[..<raw].reversed())
+            if let next = slice.first(where: { item in
+                navigable.contains { $0.localIdentifier == item.localIdentifier }
+            }) {
+                focus(on: next)
+                return
+            }
+        }
+        focus(on: navigable[delta > 0 ? 0 : navigable.count - 1])
     }
 
-    public var selectedIdentifiers: [String] {
-        selectedItems.map(\.localIdentifier)
-    }
-
-    public var selectedEstimatedSavings: Int64 {
-        selectedItems.reduce(Int64(0)) { sum, asset in
-            sum + (SavingsEstimator.estimatedSavings(
-                for: asset, preset: preset, overrides: encodingOverrides
-            ) ?? 0)
+    /// After Keep or Replace on `id`, focus the next undecided walk item;
+    /// when none is left, stay on the current item.
+    private func advanceToNextUndecided(from id: String) {
+        let walk = walkAssets
+        guard let index = walk.firstIndex(where: { $0.localIdentifier == id }) else { return }
+        let ordered = Array(walk[(index + 1)...]) + Array(walk[..<index])
+        if let next = ordered.first(where: {
+            !keptIdentifiers.contains($0.localIdentifier)
+                && !replaceMarks.contains($0.localIdentifier)
+                && itemFailures[$0.localIdentifier] == nil
+        }) {
+            focus(on: next)
         }
     }
 
-    public var editedSelectedCount: Int {
-        selectedItems.filter(\.hasAdjustments).count
+    private func restoreStagedStateForFocus() {
+        guard let asset = focusedAsset else {
+            focusedPreview = nil
+            focusedPreviewFailure = nil
+            return
+        }
+        let id = asset.localIdentifier
+        focusedPreview = stagedItems[id]
+        focusedPreviewFailure = itemFailures[id]
     }
 
-    public func toggleDecision(for asset: AssetSnapshot) {
-        guard isSelectable(asset) else { return }
-        setDecision(isSelected(asset) ? .keep : .compress, for: asset)
-    }
-
-    public func setDecision(_ decision: ReviewDecision, for asset: AssetSnapshot) {
-        guard isSelectable(asset) else { return }
-        decisions[asset.localIdentifier] = decision
+    private func applySession(
+        for report: ScanReport, saved: ReviewSession? = nil, fingerprint: String? = nil
+    ) {
+        sessionFingerprint = fingerprint ?? ReviewFingerprint.make(for: report.assets)
+        if let saved {
+            // Keeps are preset- and fingerprint-independent memory.
+            keptIdentifiers = Set(saved.keptIdentifiers)
+        }
+        let known = Set(report.assets.map(\.localIdentifier))
+        replaceMarks = replaceMarks.intersection(known)
+        variants = variants.filter { known.contains($0.key) }
+        itemFailures = itemFailures.filter { known.contains($0.key) }
+        let currentIsWalkMember = focusedIdentifier.flatMap { id in
+            report.assets.first(where: { $0.localIdentifier == id }).map { isWalkMember($0) }
+        } ?? false
+        if !currentIsWalkMember {
+            // The first shrinkable item is focused when a scan finishes.
+            focusedIdentifier = walkAssets.first(where: {
+                !keptIdentifiers.contains($0.localIdentifier) && itemFailures[$0.localIdentifier] == nil
+            })?.localIdentifier ?? walkAssets.first?.localIdentifier
+        }
+        restoreStagedStateForFocus()
         persistSession()
+    }
+
+    private func persistSession() {
+        guard let sessionStore else { return }
+        sessionStore.save(ReviewSession(
+            fingerprint: sessionFingerprint ?? "",
+            keptIdentifiers: keptIdentifiers.sorted()
+        ))
+    }
+
+    // MARK: - Stage: Compress
+
+    public var focusedVariant: ReviewVariant? {
+        focusedAsset.flatMap { variants[$0.localIdentifier] }
+    }
+
+    /// The focused item can be encoded now. Live Photos first need a stage
+    /// variant (Convert to Still / Compress Live Photo) to plan their output.
+    public var canCompressFocused: Bool {
+        guard phase == .report, !isCompressingFocused, let asset = focusedAsset,
+              isWalkMember(asset) else { return false }
+        if asset.kind == .livePhoto {
+            return variants[asset.localIdentifier]?.livePhotoAction != nil
+        }
+        return true
+    }
+
+    /// Encode the focused item into staging without touching the library, so
+    /// the stage can show the real compressed result next to the original.
+    public func compressFocused() async {
+        guard canCompressFocused, let asset = focusedAsset else { return }
+        itemFailures.removeValue(forKey: asset.localIdentifier)
+        // Compressing an item puts it back under review: its keep mark and any
+        // earlier Replace mark no longer describe what is on the stage.
+        if keptIdentifiers.remove(asset.localIdentifier) != nil { persistSession() }
+        replaceMarks.remove(asset.localIdentifier)
+        focusedPreviewFailure = nil
+        releaseStagedCopy(asset.localIdentifier, droppingMark: false)
+
+        compressionGeneration += 1
+        let generation = compressionGeneration
+        isCompressingFocused = true
+        focusedCompressionLabel = localized("Compressing…")
+
+        let preset = self.preset
+        let overrides = self.encodingOverrides
+        let photoFormat = self.photoFormat
+        let variant = variants[asset.localIdentifier]
+        let estimate = SavingsEstimator.estimatedSavings(
+            for: asset, preset: preset, overrides: overrides, trimRange: variant?.trimRange
+        ) ?? 0
+        let runDirectory = services.stagingRoot
+            .appendingPathComponent("Review-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: runDirectory, withIntermediateDirectories: true)
+        activeEncodeDirectory = runDirectory
+
+        installExportProgressHandler(generation: generation)
+        let pipeline = ReplacementPipeline(services: services)
+        let livePhotoPlan = variant?.livePhotoAction.map {
+            LivePhotoPlan(action: $0, stillFrameTime: variant?.livePhotoStillFrameTime)
+        }
+        let outcome = await pipeline.prepare(
+            asset: asset, preset: preset, overrides: overrides, photoFormat: photoFormat,
+            estimatedSavingsBytes: estimate, stagingDirectory: runDirectory,
+            livePhotoPlan: livePhotoPlan, trimRange: variant?.trimRange
+        )
+        clearExportProgressHandler(generation: generation)
+        finishFocusedCompression(outcome, runDirectory: runDirectory, generation: generation, asset: asset)
+    }
+
+    private func installExportProgressHandler(generation: Int) {
+        guard let reporter = services.exporter as? ExportProgressReporting else { return }
+        reporter.setProgressHandler { [weak self] fraction in
+            Task { @MainActor [weak self] in
+                guard let self, generation == self.compressionGeneration, self.isCompressingFocused else { return }
+                self.focusedCompressionLabel = fraction > 0 && fraction < 1
+                    ? localized("Downloading from iCloud…")
+                    : localized("Compressing…")
+            }
+        }
+    }
+
+    private func clearExportProgressHandler(generation: Int) {
+        guard generation == compressionGeneration,
+              let reporter = services.exporter as? ExportProgressReporting else { return }
+        reporter.setProgressHandler(nil)
+    }
+
+    private func finishFocusedCompression(
+        _ outcome: PrepareOutcome,
+        runDirectory: URL,
+        generation: Int,
+        asset: AssetSnapshot
+    ) {
+        guard generation == compressionGeneration, phase == .report,
+              focusedAsset?.localIdentifier == asset.localIdentifier,
+              !Task.isCancelled else {
+            discardPreparedOutcome(outcome, runDirectory: runDirectory)
+            if generation == compressionGeneration {
+                isCompressingFocused = false
+                activeEncodeDirectory = nil
+            }
+            return
+        }
+        isCompressingFocused = false
+        activeEncodeDirectory = nil
+        switch outcome {
+        case .prepared(let item):
+            stagedItems[asset.localIdentifier] = item
+            stagedDirectories[asset.localIdentifier] = runDirectory
+            focusedPreview = item
+            focusedPreviewFailure = nil
+        case .kept(let result):
+            discardPreparedOutcome(outcome, runDirectory: runDirectory)
+            focusedPreview = nil
+            focusedPreviewFailure = result.keptReason
+            itemFailures[asset.localIdentifier] = result.keptReason
+        }
+        refreshHistory()
+    }
+
+    // MARK: - Stage: variants
+
+    /// A regular video long enough to cut can be trimmed in the stage.
+    public var canTrimFocusedAsset: Bool {
+        guard phase == .report, !isCompressingFocused, let asset = focusedAsset,
+              asset.kind == .video,
+              TrimRange.isTrimmable(duration: asset.duration) else { return false }
+        return true
+    }
+
+    /// Pick a shorter range for the focused video; its planned output is
+    /// rewritten and re-encoded before the user decides.
+    public func trimFocused(range: TrimRange) async {
+        guard canTrimFocusedAsset, let asset = focusedAsset,
+              range.resolved(forTotalDuration: asset.duration) != nil else { return }
+        var variant = variants[asset.localIdentifier] ?? ReviewVariant()
+        variant.trimRange = range
+        variants[asset.localIdentifier] = variant
+        await compressFocused()
+    }
+
+    /// Unedited Live Photos get explicit Convert to Still / Compress Live
+    /// Photo stage actions instead of a plain Compress.
+    public var canChooseLivePhotoAction: Bool {
+        guard phase == .report, !isCompressingFocused, let asset = focusedAsset,
+              asset.kind == .livePhoto, !asset.hasAdjustments else { return false }
+        return true
+    }
+
+    /// Choose how the focused Live Photo should shrink; the item is re-encoded
+    /// with the chosen plan and the comparison updates before the user decides.
+    public func chooseLivePhotoAction(_ action: LivePhotoAction, stillFrameTime: TimeInterval? = nil) async {
+        guard canChooseLivePhotoAction, let asset = focusedAsset else { return }
+        variants[asset.localIdentifier] = ReviewVariant(
+            livePhotoAction: action, livePhotoStillFrameTime: stillFrameTime
+        )
+        await compressFocused()
+    }
+
+    // MARK: - Stage: decisions
+
+    /// Keep the original, with no encoding. Remembered persistently and logged
+    /// immediately; any staged copy is discarded.
+    public func keepFocused() {
+        guard phase == .report, !isCompressingFocused, let asset = focusedAsset,
+              isWalkMember(asset) else { return }
+        let alreadyKept = keptIdentifiers.contains(asset.localIdentifier)
+        releaseStagedCopy(asset.localIdentifier)
+        replaceMarks.remove(asset.localIdentifier)
+        keptIdentifiers.insert(asset.localIdentifier)
+        persistSession()
+        if !alreadyKept {
+            _ = ReplacementPipeline(services: services).keepOriginal(asset: asset, preset: preset)
+            refreshHistory()
+        }
+        advanceToNextUndecided(from: asset.localIdentifier)
+        restoreStagedStateForFocus()
+    }
+
+    /// Return a kept item to the walk. Nothing to discard: it was never encoded.
+    public func unkeep(_ asset: AssetSnapshot) {
+        guard phase == .report, !isCompressingFocused,
+              keptIdentifiers.contains(asset.localIdentifier) else { return }
+        keptIdentifiers.remove(asset.localIdentifier)
+        itemFailures.removeValue(forKey: asset.localIdentifier)
+        persistSession()
+        if isWalkMember(asset) {
+            focus(on: asset)
+        }
+        restoreStagedStateForFocus()
+    }
+
+    /// Replace is enabled only once a verified compressed copy exists.
+    public var canReplaceFocused: Bool {
+        guard phase == .report, !isCompressingFocused,
+              photosReplacementBlockedReason == nil, let asset = focusedAsset,
+              isWalkMember(asset), !isKept(asset) else { return false }
+        return focusedPreview?.asset.localIdentifier == asset.localIdentifier
+    }
+
+    /// Mark the focused item for replacement at the next commit. Its verified
+    /// copy stays staged until then, so revisiting shows the comparison.
+    public func markFocusedForReplacement() {
+        guard canReplaceFocused, let asset = focusedAsset,
+              let item = focusedPreview, item.asset.localIdentifier == asset.localIdentifier else { return }
+        replaceMarks.insert(asset.localIdentifier)
+        itemFailures.removeValue(forKey: asset.localIdentifier)
+        advanceToNextUndecided(from: asset.localIdentifier)
+        restoreStagedStateForFocus()
+    }
+
+    // MARK: - Commit as checkpoint
+
+    /// Verified copies waiting for the next commit, in report order.
+    public var markedReplacementItems: [PreparedItem] {
+        (report?.assets ?? []).compactMap { asset in
+            guard replaceMarks.contains(asset.localIdentifier) else { return nil }
+            return stagedItems[asset.localIdentifier]
+        }
+    }
+
+    public var markedReplacementCount: Int {
+        markedReplacementItems.count
+    }
+
+    public var markedReplacementSavedBytes: Int64 {
+        markedReplacementItems.reduce(Int64(0)) { $0 + $1.savedBytes }
+    }
+
+    public var markedEditedCount: Int {
+        markedReplacementItems.filter { $0.asset.hasAdjustments }.count
+    }
+
+    public var canCommitReplacements: Bool {
+        guard phase == .report, !isCompressingFocused,
+              photosReplacementBlockedReason == nil else { return false }
+        return !markedReplacementItems.isEmpty
+    }
+
+    /// Items marked Replace that carry edits; the disclosure lists them.
+    public var editedDisclosureItems: [AssetSnapshot] {
+        markedReplacementItems.map(\.asset).filter(\.hasAdjustments)
+    }
+
+    /// Commit the marked items. Edited items stop for one disclosure first;
+    /// undecided items are untouched.
+    public func requestCommit() async {
+        guard canCommitReplacements else { return }
+        if markedEditedCount > 0 {
+            editedDisclosurePresented = true
+            return
+        }
+        await commitReplacements()
+    }
+
+    public func confirmEditedDisclosureAndCommit() async {
+        guard editedDisclosurePresented else { return }
+        editedDisclosurePresented = false
+        await commitReplacements()
+    }
+
+    public func cancelEditedDisclosure() {
+        editedDisclosurePresented = false
+    }
+
+    /// Stop after the item currently in flight; the remaining marked items
+    /// keep their staged copies and marks for a later commit.
+    public func stopCommit() {
+        guard phase == .compressing else { return }
+        stopRequested = true
+        isStopping = true
+    }
+
+    /// Stop encoding the focused item; the stage returns to the original.
+    public func stopFocusedCompression() {
+        guard isCompressingFocused else { return }
+        cancelInFlightEncode()
+        restoreStagedStateForFocus()
+    }
+
+    public func dismissCommitNotice() {
+        lastCommit = nil
+    }
+
+    private func commitReplacements() async {
+        guard phase == .report, !isCommitting, photosReplacementBlockedReason == nil else { return }
+        let items = markedReplacementItems
+        guard !items.isEmpty else { return }
+        isCommitting = true
+        stopRequested = false
+        isStopping = false
+        editedDisclosurePresented = false
+        cancelInFlightEncode()
+        let total = items.count
+        var results: [ItemRunResult] = []
+        let pipeline = ReplacementPipeline(services: services)
+        run = RunProgress(total: total, completed: 0, current: items.first?.asset, results: [], summary: nil)
+        phase = .compressing
+        for (index, item) in items.enumerated() {
+            if stopRequested || Task.isCancelled { break }
+            let id = item.asset.localIdentifier
+            run = RunProgress(total: total, completed: index, current: item.asset, results: results, summary: nil)
+            let result = await pipeline.replace(prepared: item)
+            results.append(result)
+            if let directory = stagedDirectories[id] {
+                try? FileManager.default.removeItem(at: directory)
+            }
+            stagedItems.removeValue(forKey: id)
+            stagedDirectories.removeValue(forKey: id)
+            variants.removeValue(forKey: id)
+            replaceMarks.remove(id)
+            itemFailures.removeValue(forKey: id)
+            switch result.outcome {
+            case .replaced(let copyIdentifier, let copyBytes):
+                applyCommittedReplacement(item: item, copyIdentifier: copyIdentifier, copyBytes: copyBytes)
+            case .kept(let reason):
+                itemFailures[id] = reason
+            }
+            run = RunProgress(total: total, completed: index + 1, current: nil, results: results, summary: nil)
+        }
+        let replaced = results.filter(\.isReplaced)
+        let freed = replaced.reduce(Int64(0)) { $0 + $1.savedBytes }
+        run = nil
+        isCommitting = false
+        isStopping = false
+        stopRequested = false
+        phase = .report
+        refreshHistory()
+        if !replaced.isEmpty {
+            lastCommit = CommitSummary(
+                replacedCount: replaced.count,
+                freedBytes: freed,
+                failedCount: results.count - replaced.count
+            )
+        }
+        moveFocusAfterCommit()
+        persistSession()
+    }
+
+    /// After the run: report snapshots become the new copies, the committed
+    /// items are kept persistently so future scans do not re-propose them, and
+    /// focus moves to the next undecided item.
+    private func applyCommittedReplacement(
+        item: PreparedItem, copyIdentifier: String, copyBytes: Int64
+    ) {
+        guard let report else { return }
+        let oldID = item.asset.localIdentifier
+        let outputKind = item.resolvedOutputKind
+        var replacement = item.asset
+        replacement.localIdentifier = copyIdentifier
+        replacement.byteSize = copyBytes
+        replacement.uniformTypeIdentifier = item.copyTypeIdentifier
+        replacement.hasAdjustments = false
+        replacement.isLivePhoto = outputKind == .livePhoto
+        replacement.isVideo = outputKind == .video
+        if let copyFacts = item.copyFacts {
+            replacement.pixelWidth = copyFacts.pixelWidth
+            replacement.pixelHeight = copyFacts.pixelHeight
+            if copyFacts.duration > 0 { replacement.duration = copyFacts.duration }
+        }
+        replacement.isFavorite = item.metadata.isFavorite
+        replacement.isHidden = item.metadata.isHidden
+        replacement.modificationDate = Date()
+        let updated = report.assets.map { $0.localIdentifier == oldID ? replacement : $0 }
+        self.report = ScanReport(assets: updated)
+        if focusedIdentifier == oldID { focusedIdentifier = nil }
+        keptIdentifiers.insert(copyIdentifier)
+        sessionFingerprint = nil
+    }
+
+    private func moveFocusAfterCommit() {
+        cancelInFlightEncode()
+        let old = focusedIdentifier
+        releaseStagedCopyForFocusMove(from: old)
+        let undecided = walkAssets.filter {
+            !keptIdentifiers.contains($0.localIdentifier)
+                && !replaceMarks.contains($0.localIdentifier)
+                && itemFailures[$0.localIdentifier] == nil
+        }
+        if let old, undecided.contains(where: { $0.localIdentifier == old }) {
+            focusedIdentifier = old
+        } else if let next = undecided.first {
+            focusedIdentifier = next.localIdentifier
+        } else {
+            focusedIdentifier = nil
+        }
+        restoreStagedStateForFocus()
+    }
+
+    // MARK: - Staged copies
+
+    private func releaseStagedCopyForFocusMove(from id: String?) {
+        guard let id else { return }
+        // Items marked Replace keep their copy until commit.
+        if replaceMarks.contains(id) { return }
+        releaseStagedCopy(id)
+    }
+
+    private func releaseStagedCopy(_ id: String, droppingMark: Bool = true) {
+        if let directory = stagedDirectories[id] {
+            try? FileManager.default.removeItem(at: directory)
+        } else if let item = stagedItems[id] {
+            try? FileManager.default.removeItem(at: item.stagingDirectory)
+        }
+        stagedDirectories.removeValue(forKey: id)
+        stagedItems.removeValue(forKey: id)
+        if droppingMark { replaceMarks.remove(id) }
+        if focusedAsset?.localIdentifier == id {
+            focusedPreview = stagedItems[id]
+        }
+    }
+
+    private func releaseAllStagedCopies() {
+        for (_, directory) in stagedDirectories {
+            try? FileManager.default.removeItem(at: directory)
+        }
+        for (_, item) in stagedItems where stagedDirectories[item.asset.localIdentifier] == nil {
+            try? FileManager.default.removeItem(at: item.stagingDirectory)
+        }
+        stagedItems = [:]
+        stagedDirectories = [:]
+        focusedPreview = nil
+    }
+
+    private func cancelInFlightEncode() {
+        guard isCompressingFocused || activeEncodeDirectory != nil else { return }
+        compressionGeneration += 1
+        isCompressingFocused = false
+        activeEncodeDirectory = nil
+        if let reporter = services.exporter as? ExportProgressReporting {
+            reporter.setProgressHandler(nil)
+        }
+    }
+
+    private func discardPreparedOutcome(_ outcome: PrepareOutcome, runDirectory: URL) {
+        if case .prepared(let item) = outcome {
+            try? FileManager.default.removeItem(at: item.stagingDirectory)
+        }
+        try? FileManager.default.removeItem(at: runDirectory)
+        if activeEncodeDirectory == runDirectory {
+            activeEncodeDirectory = nil
+        }
+    }
+
+    // MARK: - Comparison window
+
+    /// The comparison window only opens when there is a comparison to show.
+    public var canOpenComparisonWindow: Bool {
+        phase == .report && focusedPreview != nil
+    }
+
+    public func openComparisonWindow() {
+        guard canOpenComparisonWindow else { return }
+        comparisonWindowOpen = true
+    }
+
+    public func toggleComparisonWindow() {
+        if comparisonWindowOpen {
+            closeComparisonWindow()
+        } else {
+            openComparisonWindow()
+        }
+    }
+
+    public func closeComparisonWindow() {
+        comparisonWindowOpen = false
     }
 
     // MARK: - Deletion
@@ -519,10 +1120,6 @@ public final class ShrinkersFlow: ObservableObject {
         requestDeletion(of: [asset])
     }
 
-    public func requestDeletionOfSelected() {
-        requestDeletion(of: selectedItems)
-    }
-
     public func cancelDeletion() {
         deletionConfirmationPresented = false
         pendingDeletion = []
@@ -532,7 +1129,7 @@ public final class ShrinkersFlow: ObservableObject {
     /// them from the report, and surface any per-item or batch failure.
     public func confirmDeletion() async {
         guard !isDeleting, phase == .report, report != nil, !pendingDeletion.isEmpty,
-              !isApplyingFocusedReplacement else { return }
+              !isCompressingFocused else { return }
         let items = pendingDeletion
         deletionConfirmationPresented = false
         deletionFailureMessage = nil
@@ -600,19 +1197,22 @@ public final class ShrinkersFlow: ObservableObject {
 
     private func applyDeleted(_ identifiers: Set<String>) {
         guard let report else { return }
-        if let preview = focusedPreview, identifiers.contains(preview.asset.localIdentifier) {
-            invalidateFocusedPreview()
-        }
-        if let last = lastReplacedFocusedItem, identifiers.contains(last.asset.localIdentifier) {
-            lastReplacedFocusedItem = nil
+        for id in identifiers {
+            releaseStagedCopy(id)
         }
         let remaining = report.assets.filter { !identifiers.contains($0.localIdentifier) }
         self.report = ScanReport(assets: remaining)
-        decisions = decisions.filter { !identifiers.contains($0.key) }
+        keptIdentifiers.subtract(identifiers)
+        replaceMarks.subtract(identifiers)
+        itemFailures = itemFailures.filter { !identifiers.contains($0.key) }
+        variants = variants.filter { !identifiers.contains($0.key) }
         if let focused = focusedIdentifier,
            identifiers.contains(focused) || !remaining.contains(where: { $0.localIdentifier == focused }) {
-            focusedIdentifier = remaining.first?.localIdentifier
+            focusedIdentifier = remaining.first(where: {
+                isWalkMember($0) && !keptIdentifiers.contains($0.localIdentifier)
+            })?.localIdentifier
         }
+        restoreStagedStateForFocus()
         sessionFingerprint = nil
         persistSession()
     }
@@ -620,976 +1220,6 @@ public final class ShrinkersFlow: ObservableObject {
     private static func describe(_ error: Error) -> String {
         if let replacement = error as? ReplacementError { return replacement.readableReason }
         return error.localizedDescription
-    }
-
-    // MARK: - Bulk selection
-
-    /// Select every item the current preset can compress. Non-selectable items
-    /// (Live Photos, unknown sizes, skipped media) are left untouched.
-    public func selectAll() {
-        applyBulk(selectableAssets) { _ in .compress }
-    }
-
-    /// Keep everything. Explicit `.keep` entries are needed because the
-    /// threshold default would otherwise re-select large items.
-    public func deselectAll() {
-        applyBulk(selectableAssets) { _ in .keep }
-    }
-
-    /// Flip every selectable item's state relative to what is selected now.
-    public func invertSelection() {
-        applyBulk(selectableAssets) { isSelected($0) ? .keep : .compress }
-    }
-
-    public func selectionState(for kind: MediaKind) -> KindSelectionState {
-        let items = selectableAssets.filter { $0.kind == kind }
-        guard !items.isEmpty else { return .unavailable }
-        let selected = items.reduce(0) { $0 + (isSelected($1) ? 1 : 0) }
-        if selected == 0 { return .none }
-        if selected == items.count { return .all }
-        return .partial
-    }
-
-    /// Clicking a category card: all selected -> deselect that kind; otherwise
-    /// select every selectable item of that kind.
-    public func toggleSelection(of kind: MediaKind) {
-        let items = selectableAssets.filter { $0.kind == kind }
-        guard !items.isEmpty else { return }
-        let allSelected = items.allSatisfy { isSelected($0) }
-        let target: ReviewDecision = allSelected ? .keep : .compress
-        applyBulk(items) { _ in target }
-    }
-
-    private var selectableAssets: [AssetSnapshot] {
-        (report?.assets ?? []).filter { isSelectable($0) }
-    }
-
-    private func applyBulk(_ assets: [AssetSnapshot], _ decision: (AssetSnapshot) -> ReviewDecision) {
-        guard !assets.isEmpty else { return }
-        var updated = decisions
-        for asset in assets where isSelectable(asset) {
-            updated[asset.localIdentifier] = decision(asset)
-        }
-        decisions = updated
-        persistSession()
-    }
-
-    // MARK: - Main-window preview focus
-
-    /// Largest remaining item by default; follows row clicks in the review list.
-    public var focusedAsset: AssetSnapshot? {
-        let assets = report?.assets ?? []
-        guard !assets.isEmpty else { return nil }
-        if let focusedIdentifier,
-           let match = assets.first(where: { $0.localIdentifier == focusedIdentifier }) {
-            return match
-        }
-        return assets.first
-    }
-
-    public func focus(on asset: AssetSnapshot) {
-        guard !isApplyingFocusedReplacement else { return }
-        guard focusedIdentifier != asset.localIdentifier else { return }
-        invalidateFocusedPreview()
-        focusedIdentifier = asset.localIdentifier
-    }
-
-    private func applySession(for report: ScanReport, saved: ReviewSession? = nil, fingerprint: String? = nil) {
-        let resolvedFingerprint = fingerprint ?? ReviewFingerprint.make(for: report.assets)
-        sessionFingerprint = resolvedFingerprint
-        if let saved = saved ?? sessionStore?.load(), saved.fingerprint == resolvedFingerprint {
-            let known = Set(report.assets.map(\.localIdentifier))
-            decisions = saved.decisions.filter { known.contains($0.key) }
-        } else {
-            decisions = [:]
-        }
-        if let current = focusedIdentifier,
-           report.assets.contains(where: { $0.localIdentifier == current }) {
-            // Keep the user's current preview while it still exists.
-        } else {
-            focusedIdentifier = report.assets.first?.localIdentifier
-        }
-        persistSession()
-    }
-
-    private func persistSession() {
-        guard let sessionStore, let report else { return }
-        let fingerprint: String
-        if let cached = sessionFingerprint {
-            fingerprint = cached
-        } else {
-            fingerprint = ReviewFingerprint.make(for: report.assets)
-            sessionFingerprint = fingerprint
-        }
-        sessionStore.save(ReviewSession(
-            fingerprint: fingerprint,
-            decisions: decisions
-        ))
-    }
-
-    // MARK: - Queue
-
-    /// Starts the fail-closed queue. Edited items stop here for explicit
-    /// disclosure first; preparation never touches the library. By default
-    /// the verified copies then open in the preview screen.
-    public func startQueue() async {
-        guard phase == .report, report != nil, !selectedItems.isEmpty, !isRunningQueue,
-              !isApplyingFocusedReplacement, photosReplacementBlockedReason == nil else { return }
-        if editedSelectedCount > 0 {
-            editedDisclosureAction = .queue
-            editedDisclosurePresented = true
-            return
-        }
-        await runPreparation()
-    }
-
-    public func confirmEditedDisclosureAndStart() async {
-        guard editedDisclosurePresented else { return }
-        let action = editedDisclosureAction
-        editedDisclosurePresented = false
-        editedDisclosureAction = nil
-        switch action {
-        case .focusedReplacement:
-            await replaceFocusedPreview(confirmedEdited: true)
-        case .queue, nil:
-            await runPreparation()
-        }
-    }
-
-    public func cancelEditedDisclosure() {
-        editedDisclosurePresented = false
-        editedDisclosureAction = nil
-    }
-
-    /// Stop after the item currently in flight; the remaining items are not
-    /// touched and the summary reports what was completed.
-    public func stopQueue() {
-        guard phase == .compressing else { return }
-        stopRequested = true
-        isStopping = true
-    }
-
-    private func runPreparation() async {
-        guard !isRunningQueue, report != nil, photosReplacementBlockedReason == nil else { return }
-        let items = selectedItems
-        guard !items.isEmpty else { return }
-        isRunningQueue = true
-        isStopping = false
-        stopRequested = false
-        discardPreviewStaging()
-        let preset = self.preset
-        let overrides = self.encodingOverrides
-        let photoFormat = self.photoFormat
-        let planned = items.count
-        let pipeline = ReplacementPipeline(services: services)
-        let runDirectory = services.stagingRoot
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try? FileManager.default.createDirectory(at: runDirectory, withIntermediateDirectories: true)
-        activeRunDirectory = runDirectory
-
-        var prepared: [PreparedItem] = []
-        var failed: [ItemRunResult] = []
-        previewResults = []
-        previewPlannedCount = planned
-        previewIndex = 0
-        previewQueue = []
-        cleanStaleStaging(keeping: runDirectory)
-        run = RunProgress(total: planned, completed: 0, current: nil, results: [], summary: nil)
-        phase = .compressing
-
-        let concurrency = CompressionSettings.clampConcurrency(maxConcurrentCompressions)
-        if concurrency == 1 {
-            await prepareSequentially(
-                items: items, pipeline: pipeline, preset: preset, overrides: overrides,
-                photoFormat: photoFormat, planned: planned, runDirectory: runDirectory,
-                prepared: &prepared, failed: &failed
-            )
-        } else {
-            await prepareInParallel(
-                items: items, pipeline: pipeline, preset: preset, overrides: overrides,
-                photoFormat: photoFormat, planned: planned, runDirectory: runDirectory,
-                limit: concurrency, prepared: &prepared, failed: &failed
-            )
-        }
-
-        let stopped = stopRequested || Task.isCancelled
-        if prepared.isEmpty {
-            isRunningQueue = false
-            finishRun(results: failed, planned: planned)
-            return
-        }
-        if autoReplaceAfterCompression && !stopped {
-            await replaceAll(prepared: prepared, priorResults: failed, planned: planned)
-            isRunningQueue = false
-            return
-        }
-        previewQueue = prepared
-        previewIndex = 0
-        previewViewedIndex = 0
-        previewFullscreen = false
-        previewResults = failed
-        run = nil
-        phase = .preview
-        isRunningQueue = false
-        stopRequested = false
-        isStopping = false
-    }
-
-    /// Default path: one encode at a time; the next item's encode starts while
-    /// the previous item's full-decode verification still runs.
-    private func prepareSequentially(
-        items: [AssetSnapshot],
-        pipeline: ReplacementPipeline,
-        preset: Preset,
-        overrides: EncodingOverrides,
-        photoFormat: PhotoOutputFormat,
-        planned: Int,
-        runDirectory: URL,
-        prepared: inout [PreparedItem],
-        failed: inout [ItemRunResult]
-    ) async {
-        var pendingVerification: Task<PrepareOutcome, Never>?
-
-        func absorb(_ outcome: PrepareOutcome) {
-            switch outcome {
-            case .prepared(let item): prepared.append(item)
-            case .kept(let result): failed.append(result)
-            }
-        }
-
-        for (_, asset) in items.enumerated() {
-            if stopRequested || Task.isCancelled { break }
-            run = RunProgress(
-                total: planned, completed: prepared.count + failed.count,
-                current: asset, results: failed, summary: nil
-            )
-            let estimate = SavingsEstimator.estimatedSavings(
-                for: asset, preset: preset, overrides: overrides
-            ) ?? 0
-            let draftOutcome = await pipeline.prepareDraft(
-                asset: asset, preset: preset, overrides: overrides, photoFormat: photoFormat,
-                estimatedSavingsBytes: estimate, stagingDirectory: runDirectory
-            )
-            // The previous item's verification ran during this encode; collect
-            // it before moving on so the queue keeps selection order.
-            if let verification = pendingVerification {
-                pendingVerification = nil
-                absorb(await verification.value)
-                persistPreparedRun(
-                    remaining: prepared, results: failed, planned: planned, directory: runDirectory
-                )
-            }
-            switch draftOutcome {
-            case .kept(let result):
-                failed.append(result)
-                persistPreparedRun(
-                    remaining: prepared, results: failed, planned: planned, directory: runDirectory
-                )
-            case .drafted(let draft):
-                pendingVerification = Task { await pipeline.verify(draft) }
-            }
-            run = RunProgress(
-                total: planned, completed: prepared.count + failed.count,
-                current: nil, results: failed, summary: nil
-            )
-        }
-        if let pendingVerification {
-            absorb(await pendingVerification.value)
-            persistPreparedRun(
-                remaining: prepared, results: failed, planned: planned, directory: runDirectory
-            )
-            run = RunProgress(
-                total: planned, completed: prepared.count + failed.count,
-                current: nil, results: failed, summary: nil
-            )
-        }
-    }
-
-    /// Power-user path: up to `limit` items run their prepare + verify
-    /// pipeline at once. Results still land in selection order, and stopping
-    /// lets the in-flight items finish instead of starting new ones.
-    private func prepareInParallel(
-        items: [AssetSnapshot],
-        pipeline: ReplacementPipeline,
-        preset: Preset,
-        overrides: EncodingOverrides,
-        photoFormat: PhotoOutputFormat,
-        planned: Int,
-        runDirectory: URL,
-        limit: Int,
-        prepared: inout [PreparedItem],
-        failed: inout [ItemRunResult]
-    ) async {
-        var nextToStart = 0
-        var nextToAbsorb = 0
-        var finished = 0
-        var outcomes: [Int: PrepareOutcome] = [:]
-
-        func absorb(_ outcome: PrepareOutcome) {
-            switch outcome {
-            case .prepared(let item): prepared.append(item)
-            case .kept(let result): failed.append(result)
-            }
-        }
-        func shouldStartMore() -> Bool {
-            nextToStart < items.count && !stopRequested && !Task.isCancelled
-        }
-
-        await withTaskGroup(of: (index: Int, outcome: PrepareOutcome).self) { group in
-            func startNext() {
-                let index = nextToStart
-                let asset = items[index]
-                let estimate = SavingsEstimator.estimatedSavings(
-                    for: asset, preset: preset, overrides: overrides
-                ) ?? 0
-                nextToStart += 1
-                group.addTask {
-                    switch await pipeline.prepareDraft(
-                        asset: asset, preset: preset, overrides: overrides, photoFormat: photoFormat,
-                        estimatedSavingsBytes: estimate, stagingDirectory: runDirectory
-                    ) {
-                    case .kept(let result):
-                        return (index, PrepareOutcome.kept(result))
-                    case .drafted(let draft):
-                        return (index, await pipeline.verify(draft))
-                    }
-                }
-            }
-
-            while nextToStart < limit && shouldStartMore() {
-                startNext()
-            }
-            run = RunProgress(
-                total: planned, completed: 0, current: items.first, results: failed, summary: nil
-            )
-            while let next = await group.next() {
-                finished += 1
-                outcomes[next.index] = next.outcome
-                while let ready = outcomes.removeValue(forKey: nextToAbsorb) {
-                    absorb(ready)
-                    nextToAbsorb += 1
-                    persistPreparedRun(
-                        remaining: prepared, results: failed, planned: planned, directory: runDirectory
-                    )
-                }
-                while nextToStart - finished < limit && shouldStartMore() {
-                    startNext()
-                }
-                run = RunProgress(
-                    total: planned, completed: prepared.count + failed.count,
-                    current: nextToStart < items.count ? items[nextToStart] : nil,
-                    results: failed, summary: nil
-                )
-            }
-        }
-    }
-
-    private func replaceAll(prepared: [PreparedItem], priorResults: [ItemRunResult], planned: Int) async {
-        var results = priorResults
-        let pipeline = ReplacementPipeline(services: services)
-        phase = .compressing
-        for (index, item) in prepared.enumerated() {
-            if stopRequested || Task.isCancelled {
-                for remaining in prepared[index...] {
-                    try? FileManager.default.removeItem(at: remaining.stagingDirectory)
-                }
-                break
-            }
-            run = RunProgress(total: planned, completed: results.count, current: item.asset, results: results, summary: nil)
-            let result = await pipeline.replace(prepared: item)
-            results.append(result)
-            if let directory = activeRunDirectory {
-                persistPreparedRun(
-                    remaining: Array(prepared.dropFirst(index + 1)),
-                    results: results, planned: planned, directory: directory
-                )
-            }
-            run = RunProgress(total: planned, completed: results.count, current: nil, results: results, summary: nil)
-        }
-        finishRun(results: results, planned: planned)
-    }
-
-    // MARK: - Main-window compressed preview
-
-    /// The focused item can be compressed and previewed in the main stage now.
-    public var canPreviewFocusedAsset: Bool {
-        guard phase == .report, let asset = focusedAsset,
-              focusedPreview == nil, !isPreparingFocusedPreview,
-              !isApplyingFocusedReplacement else { return false }
-        return isSelectable(asset)
-    }
-
-    /// Unedited Live Photos get explicit Convert to Still / Compress Live
-    /// Photo actions in the main stage instead of bulk selection.
-    public var canPrepareFocusedLivePreview: Bool {
-        guard phase == .report, let asset = focusedAsset,
-              asset.kind == .livePhoto, !asset.hasAdjustments,
-              focusedPreview == nil, !isPreparingFocusedPreview,
-              !isApplyingFocusedReplacement else { return false }
-        return true
-    }
-
-    /// Assemble a staged still and/or compressed Live Photo for the main-stage
-    /// comparison. Nothing in Photos changes until Replace Original.
-    public func prepareFocusedLivePreview(
-        action: LivePhotoAction,
-        stillFrameTime: TimeInterval?
-    ) async {
-        guard canPrepareFocusedLivePreview, let asset = focusedAsset else { return }
-        focusedPreviewGeneration += 1
-        let generation = focusedPreviewGeneration
-        focusedPreviewFailure = nil
-        lastReplacedFocusedItem = nil
-        isPreparingFocusedPreview = true
-
-        let preset = self.preset
-        let overrides = self.encodingOverrides
-        let photoFormat = self.photoFormat
-        let runDirectory = services.stagingRoot
-            .appendingPathComponent("Preview-\(UUID().uuidString)", isDirectory: true)
-        try? FileManager.default.createDirectory(at: runDirectory, withIntermediateDirectories: true)
-        focusedPreviewRunDirectory = runDirectory
-
-        let pipeline = ReplacementPipeline(services: services)
-        let outcome = await pipeline.prepare(
-            asset: asset, preset: preset, overrides: overrides, photoFormat: photoFormat,
-            estimatedSavingsBytes: 0, stagingDirectory: runDirectory,
-            livePhotoPlan: LivePhotoPlan(action: action, stillFrameTime: stillFrameTime)
-        )
-        finishFocusedPreparation(outcome, runDirectory: runDirectory, generation: generation, asset: asset)
-    }
-
-    /// Encode the focused item into staging without touching the library, so
-    /// the stage can show the real compressed result next to the original.
-    public func prepareFocusedPreview() async {
-        guard canPreviewFocusedAsset, let asset = focusedAsset else { return }
-        focusedPreviewGeneration += 1
-        let generation = focusedPreviewGeneration
-        focusedPreviewFailure = nil
-        lastReplacedFocusedItem = nil
-        isPreparingFocusedPreview = true
-
-        let preset = self.preset
-        let overrides = self.encodingOverrides
-        let photoFormat = self.photoFormat
-        let estimate = SavingsEstimator.estimatedSavings(
-            for: asset, preset: preset, overrides: overrides
-        ) ?? 0
-        let runDirectory = services.stagingRoot
-            .appendingPathComponent("Preview-\(UUID().uuidString)", isDirectory: true)
-        try? FileManager.default.createDirectory(at: runDirectory, withIntermediateDirectories: true)
-        focusedPreviewRunDirectory = runDirectory
-
-        let pipeline = ReplacementPipeline(services: services)
-        let outcome = await pipeline.prepare(
-            asset: asset, preset: preset, overrides: overrides, photoFormat: photoFormat,
-            estimatedSavingsBytes: estimate, stagingDirectory: runDirectory
-        )
-        finishFocusedPreparation(outcome, runDirectory: runDirectory, generation: generation, asset: asset)
-    }
-
-    /// A regular video long enough to cut can be trimmed in the main stage.
-    public var canTrimFocusedAsset: Bool {
-        guard phase == .report, let asset = focusedAsset,
-              asset.kind == .video,
-              TrimRange.isTrimmable(duration: asset.duration),
-              focusedPreview == nil, !isPreparingFocusedPreview,
-              !isApplyingFocusedReplacement else { return false }
-        return true
-    }
-
-    /// Encode the focused video trimmed to `range` into staging. Like the
-    /// plain preview, nothing in the library changes until Replace Original;
-    /// the copy is verified against the trimmed duration.
-    public func prepareTrimmedFocusedPreview(range: TrimRange) async {
-        guard canTrimFocusedAsset, let asset = focusedAsset,
-              let resolved = range.resolved(forTotalDuration: asset.duration) else { return }
-        focusedPreviewGeneration += 1
-        let generation = focusedPreviewGeneration
-        focusedPreviewFailure = nil
-        lastReplacedFocusedItem = nil
-        isPreparingFocusedPreview = true
-
-        let preset = self.preset
-        let overrides = self.encodingOverrides
-        let photoFormat = self.photoFormat
-        let estimate = SavingsEstimator.estimatedSavings(
-            for: asset, preset: preset, overrides: overrides, trimRange: resolved
-        ) ?? 0
-        let runDirectory = services.stagingRoot
-            .appendingPathComponent("Preview-\(UUID().uuidString)", isDirectory: true)
-        try? FileManager.default.createDirectory(at: runDirectory, withIntermediateDirectories: true)
-        focusedPreviewRunDirectory = runDirectory
-
-        let pipeline = ReplacementPipeline(services: services)
-        let outcome = await pipeline.prepare(
-            asset: asset, preset: preset, overrides: overrides, photoFormat: photoFormat,
-            estimatedSavingsBytes: estimate, stagingDirectory: runDirectory,
-            trimRange: resolved
-        )
-        finishFocusedPreparation(outcome, runDirectory: runDirectory, generation: generation, asset: asset)
-    }
-
-    private func finishFocusedPreparation(
-        _ outcome: PrepareOutcome,
-        runDirectory: URL,
-        generation: Int,
-        asset: AssetSnapshot
-    ) {
-        guard generation == focusedPreviewGeneration, phase == .report,
-              focusedAsset?.localIdentifier == asset.localIdentifier,
-              !Task.isCancelled else {
-            discardPreparedOutcome(outcome, runDirectory: runDirectory)
-            if generation == focusedPreviewGeneration {
-                isPreparingFocusedPreview = false
-            }
-            return
-        }
-        isPreparingFocusedPreview = false
-        switch outcome {
-        case .prepared(let item):
-            focusedPreview = item
-        case .kept(let result):
-            discardPreparedOutcome(outcome, runDirectory: runDirectory)
-            focusedPreviewRunDirectory = nil
-            focusedPreviewFailure = result.keptReason
-            refreshHistory()
-        }
-    }
-
-    /// Keep the original; the staged compressed copy is discarded. Matches the
-    /// preview screen's Keep Original (history records the keep).
-    public func keepFocusedPreview() {
-        guard phase == .report, let item = focusedPreview,
-              !isApplyingFocusedReplacement, !isPreparingFocusedPreview else { return }
-        _ = ReplacementPipeline(services: services).keep(prepared: item)
-        clearFocusedPreviewStorage()
-        focusedPreviewFailure = nil
-        lastReplacedFocusedItem = nil
-        focusedPreviewGeneration += 1
-        refreshHistory()
-    }
-
-    /// Replace the original with the previewed copy. The destructive step runs
-    /// only here, after the user has seen the comparison; edited items stop for
-    /// the same disclosure as the batch queue.
-    public func replaceFocusedPreview() async {
-        await replaceFocusedPreview(confirmedEdited: false)
-    }
-
-    private func replaceFocusedPreview(confirmedEdited: Bool) async {
-        guard phase == .report, let item = focusedPreview,
-              !isApplyingFocusedReplacement, !isPreparingFocusedPreview else { return }
-        if let reason = photosReplacementBlockedReason {
-            focusedPreviewFailure = reason
-            return
-        }
-        if item.asset.hasAdjustments && !confirmedEdited {
-            editedDisclosureAction = .focusedReplacement
-            editedDisclosurePresented = true
-            return
-        }
-        isApplyingFocusedReplacement = true
-        focusedPreviewFailure = nil
-        lastReplacedFocusedItem = nil
-        let pipeline = ReplacementPipeline(services: services)
-        let result = await pipeline.replace(prepared: item)
-        isApplyingFocusedReplacement = false
-        refreshHistory()
-        guard phase == .report, focusedPreview?.id == item.id else {
-            clearFocusedPreviewStorage()
-            focusedPreviewGeneration += 1
-            return
-        }
-        switch result.outcome {
-        case .replaced(let copyIdentifier, let copyBytes):
-            applyFocusedReplacement(
-                item: item, copyIdentifier: copyIdentifier, copyBytes: copyBytes, result: result
-            )
-        case .kept(let reason):
-            clearFocusedPreviewStorage()
-            focusedPreviewGeneration += 1
-            focusedPreviewFailure = reason
-        }
-    }
-
-    private func applyFocusedReplacement(
-        item: PreparedItem, copyIdentifier: String, copyBytes: Int64, result: ItemRunResult
-    ) {
-        clearFocusedPreviewStorage()
-        focusedPreviewGeneration += 1
-        focusedPreviewFailure = nil
-        if let report {
-            let oldID = item.asset.localIdentifier
-            let oldAssets = report.assets
-            let oldIndex = oldAssets.firstIndex { $0.localIdentifier == oldID }
-            let outputKind = item.resolvedOutputKind
-            var replacement = item.asset
-            replacement.localIdentifier = copyIdentifier
-            replacement.byteSize = copyBytes
-            replacement.uniformTypeIdentifier = item.copyTypeIdentifier
-            replacement.hasAdjustments = false
-            replacement.isLivePhoto = outputKind == .livePhoto
-            replacement.isVideo = outputKind == .video
-            if let copyFacts = item.copyFacts {
-                replacement.pixelWidth = copyFacts.pixelWidth
-                replacement.pixelHeight = copyFacts.pixelHeight
-                if copyFacts.duration > 0 { replacement.duration = copyFacts.duration }
-            }
-            replacement.isFavorite = item.metadata.isFavorite
-            replacement.isHidden = item.metadata.isHidden
-            replacement.modificationDate = Date()
-            let updated = oldAssets.map { $0.localIdentifier == oldID ? replacement : $0 }
-            let nextID: String? = {
-                guard let oldIndex else { return nil }
-                if oldIndex + 1 < oldAssets.count { return oldAssets[oldIndex + 1].localIdentifier }
-                if oldIndex > 0 { return oldAssets[oldIndex - 1].localIdentifier }
-                return nil
-            }()
-            let updatedReport = ScanReport(assets: updated)
-            self.report = updatedReport
-            decisions.removeValue(forKey: oldID)
-            decisions[copyIdentifier] = .keep
-            if let nextID, updatedReport.assets.contains(where: { $0.localIdentifier == nextID }) {
-                focusedIdentifier = nextID
-            } else {
-                focusedIdentifier = updatedReport.assets
-                    .first(where: { $0.localIdentifier != copyIdentifier })?.localIdentifier
-                    ?? updatedReport.assets.first?.localIdentifier
-            }
-            sessionFingerprint = nil
-            persistSession()
-        }
-        lastReplacedFocusedItem = result
-    }
-
-    private func clearFocusedPreviewStorage() {
-        if let item = focusedPreview {
-            try? FileManager.default.removeItem(at: item.stagingDirectory)
-        }
-        if let directory = focusedPreviewRunDirectory {
-            try? FileManager.default.removeItem(at: directory)
-        }
-        focusedPreviewRunDirectory = nil
-        focusedPreview = nil
-    }
-
-    private func discardPreparedOutcome(_ outcome: PrepareOutcome, runDirectory: URL) {
-        if case .prepared(let item) = outcome {
-            try? FileManager.default.removeItem(at: item.stagingDirectory)
-        }
-        try? FileManager.default.removeItem(at: runDirectory)
-        if focusedPreviewRunDirectory == runDirectory {
-            focusedPreviewRunDirectory = nil
-        }
-    }
-
-    /// Drop a staged preview without recording a keep; used when focus,
-    /// settings, source or report change. An in-flight preparation notices the
-    /// bumped generation and cleans up its own directory when it returns.
-    private func invalidateFocusedPreview() {
-        guard !isApplyingFocusedReplacement else { return }
-        focusedPreviewGeneration += 1
-        if isPreparingFocusedPreview {
-            isPreparingFocusedPreview = false
-        } else if let directory = focusedPreviewRunDirectory {
-            try? FileManager.default.removeItem(at: directory)
-        }
-        focusedPreviewRunDirectory = nil
-        focusedPreview = nil
-        focusedPreviewFailure = nil
-        lastReplacedFocusedItem = nil
-        if editedDisclosureAction == .focusedReplacement {
-            editedDisclosurePresented = false
-            editedDisclosureAction = nil
-        }
-    }
-
-    private func invalidateFocusedPreviewForSettings() {
-        guard phase == .report else { return }
-        if focusedPreview != nil || isPreparingFocusedPreview {
-            invalidateFocusedPreview()
-        }
-    }
-
-    public var editedDisclosureIsFocusedReplacement: Bool {
-        editedDisclosureAction == .focusedReplacement
-    }
-
-    /// How many items the pending disclosure applies to (1 for main-stage preview).
-    public var editedDisclosureItemCount: Int {
-        editedDisclosureAction == .focusedReplacement ? (focusedPreview == nil ? 0 : 1) : editedSelectedCount
-    }
-
-    // MARK: - Preview decisions
-
-    public var previewCurrent: PreparedItem? {
-        previewQueue.indices.contains(previewIndex) ? previewQueue[previewIndex] : nil
-    }
-
-    /// Item shown in the standard preview and the full-screen overlay.
-    public var previewViewedItem: PreparedItem? {
-        guard phase == .preview, previewQueue.indices.contains(previewViewedIndex) else { return nil }
-        return previewQueue[previewViewedIndex]
-    }
-
-    /// 1-based position of the viewed item within the prepared queue.
-    public var previewViewedPosition: Int {
-        min(previewViewedIndex + 1, previewQueue.count)
-    }
-
-    public var previewRemainingCount: Int {
-        max(0, previewQueue.count - previewIndex)
-    }
-
-    // MARK: - Preview navigation (Keepers-style)
-
-    public func previewFocusPrevious() {
-        guard phase == .preview, previewViewedIndex > previewIndex else { return }
-        previewViewedIndex -= 1
-    }
-
-    public func previewFocusNext() {
-        guard phase == .preview, previewViewedIndex + 1 < previewQueue.count else { return }
-        previewViewedIndex += 1
-    }
-
-    /// Up arrow: first remaining item of the previous media kind, clamped.
-    public func previewFocusPreviousKind() {
-        movePreviewKind(by: -1)
-    }
-
-    /// Down arrow: first remaining item of the next media kind, clamped.
-    public func previewFocusNextKind() {
-        movePreviewKind(by: 1)
-    }
-
-    private func movePreviewKind(by delta: Int) {
-        guard phase == .preview, previewQueue.indices.contains(previewViewedIndex) else { return }
-        let remaining = previewIndex..<previewQueue.count
-        var kinds: [MediaKind] = []
-        for index in remaining {
-            let kind = previewQueue[index].asset.kind
-            if !kinds.contains(kind) { kinds.append(kind) }
-        }
-        let currentKind = previewQueue[previewViewedIndex].asset.kind
-        guard kinds.count > 1, let current = kinds.firstIndex(of: currentKind) else { return }
-        let target = current + delta
-        guard kinds.indices.contains(target),
-              let targetIndex = remaining.first(where: { previewQueue[$0].asset.kind == kinds[target] })
-        else { return }
-        previewViewedIndex = targetIndex
-    }
-
-    public func togglePreviewFullscreen() {
-        guard phase == .preview, previewViewedItem != nil else { return }
-        previewFullscreen.toggle()
-    }
-
-    public func openPreviewFullscreen() {
-        guard phase == .preview, previewViewedItem != nil else { return }
-        previewFullscreen = true
-    }
-
-    public func closePreviewFullscreen() {
-        previewFullscreen = false
-    }
-
-    /// Decide the viewed item. Deciding ahead of the queue cursor moves that
-    /// item to the cursor first so the sequential pipeline stays intact.
-    public func approvePreviewViewed() async {
-        guard photosReplacementBlockedReason == nil else { return }
-        prepareViewedItemForDecision()
-        await approvePreviewCurrent()
-    }
-
-    public func keepPreviewViewed() {
-        prepareViewedItemForDecision()
-        keepPreviewCurrent()
-    }
-
-    private func prepareViewedItemForDecision() {
-        guard phase == .preview, !isApplyingPreviewDecision,
-              previewViewedIndex > previewIndex,
-              previewViewedIndex < previewQueue.count else { return }
-        let moved = previewQueue.remove(at: previewViewedIndex)
-        previewQueue.insert(moved, at: previewIndex)
-        previewViewedIndex = previewIndex
-    }
-
-    /// Replace the original in Photos (and iCloud) with the verified copy
-    /// shown in the preview.
-    public func approvePreviewCurrent() async {
-        guard phase == .preview, !isApplyingPreviewDecision, let item = previewCurrent,
-              photosReplacementBlockedReason == nil else { return }
-        isApplyingPreviewDecision = true
-        let pipeline = ReplacementPipeline(services: services)
-        let result = await pipeline.replace(prepared: item)
-        previewResults.append(result)
-        isApplyingPreviewDecision = false
-        advancePreview()
-        refreshHistory()
-    }
-
-    /// Keep the original and discard the staged copy.
-    public func keepPreviewCurrent() {
-        guard phase == .preview, !isApplyingPreviewDecision, let item = previewCurrent else { return }
-        let pipeline = ReplacementPipeline(services: services)
-        let result = pipeline.keep(prepared: item)
-        previewResults.append(result)
-        advancePreview()
-        refreshHistory()
-    }
-
-    public func approveAllRemainingPreviews() async {
-        guard photosReplacementBlockedReason == nil else { return }
-        while phase == .preview, previewCurrent != nil {
-            await approvePreviewCurrent()
-        }
-    }
-
-    public func keepAllRemainingPreviews() {
-        while phase == .preview, previewCurrent != nil {
-            keepPreviewCurrent()
-        }
-    }
-
-    private func advancePreview() {
-        previewIndex += 1
-        if previewIndex >= previewQueue.count {
-            let results = previewResults
-            let planned = previewPlannedCount
-            previewQueue = []
-            previewIndex = 0
-            previewViewedIndex = 0
-            previewFullscreen = false
-            previewResults = []
-            finishRun(results: results, planned: planned)
-        } else if previewViewedIndex < previewIndex {
-            previewViewedIndex = previewIndex
-            persistPreparedRun()
-        } else {
-            persistPreparedRun()
-        }
-    }
-
-    private func discardPreviewStaging() {
-        invalidateFocusedPreview()
-        for item in previewQueue {
-            try? FileManager.default.removeItem(at: item.stagingDirectory)
-        }
-        previewQueue = []
-        previewIndex = 0
-        previewViewedIndex = 0
-        previewFullscreen = false
-        previewResults = []
-        preparedRunStore?.delete()
-        if let directory = activeRunDirectory {
-            try? FileManager.default.removeItem(at: directory)
-            activeRunDirectory = nil
-        }
-    }
-
-    private func finishRun(results: [ItemRunResult], planned: Int) {
-        let summary = RunSummary(
-            results: results,
-            plannedCount: planned,
-            stoppedEarly: results.count < planned
-        )
-        run = RunProgress(total: planned, completed: results.count, current: nil, results: results, summary: summary)
-        preparedRunStore?.delete()
-        if let directory = activeRunDirectory {
-            try? FileManager.default.removeItem(at: directory)
-            activeRunDirectory = nil
-        }
-        previewFullscreen = false
-        phase = .summary
-        isStopping = false
-        stopRequested = false
-        refreshHistory()
-    }
-
-    // MARK: - Prepared-run persistence
-
-    private func persistPreparedRun(
-        remaining: [PreparedItem], results: [ItemRunResult], planned: Int, directory: URL
-    ) {
-        guard let preparedRunStore else { return }
-        preparedRunStore.save(PreparedRun(
-            runDirectoryPath: directory.path,
-            plannedCount: planned,
-            remaining: remaining,
-            results: results,
-            sourceIsFolder: sourceName != nil
-        ))
-    }
-
-    private func persistPreparedRun() {
-        guard let directory = activeRunDirectory else { return }
-        let remaining = previewQueue.indices.contains(previewIndex)
-            ? Array(previewQueue[previewIndex...])
-            : []
-        persistPreparedRun(
-            remaining: remaining, results: previewResults,
-            planned: previewPlannedCount, directory: directory
-        )
-    }
-
-    private func restorePreparedRun() -> Bool {
-        guard let preparedRunStore else { return false }
-        guard let saved = preparedRunStore.load() else {
-            cleanStaleStaging(keeping: nil)
-            return false
-        }
-        // A folder run needs the folder services, which are only wired when the
-        // user picks a folder; relaunching would restore it with Photos services.
-        guard saved.sourceIsFolder != true else {
-            preparedRunStore.delete()
-            try? FileManager.default.removeItem(
-                at: URL(fileURLWithPath: saved.runDirectoryPath, isDirectory: true)
-            )
-            cleanStaleStaging(keeping: nil)
-            return false
-        }
-        let directory = URL(fileURLWithPath: saved.runDirectoryPath, isDirectory: true)
-        let remaining = saved.remaining.filter { item in
-            FileManager.default.fileExists(atPath: item.copyURL.path)
-                && FileManager.default.fileExists(atPath: item.original.url.path)
-                && (item.copyMotionURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? true)
-                && (item.original.pairedVideoURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? true)
-        }
-        guard !remaining.isEmpty else {
-            preparedRunStore.delete()
-            try? FileManager.default.removeItem(at: directory)
-            cleanStaleStaging(keeping: nil)
-            return false
-        }
-        cleanStaleStaging(keeping: directory)
-        previewQueue = remaining
-        previewIndex = 0
-        previewViewedIndex = 0
-        previewFullscreen = false
-        previewResults = saved.results
-        previewPlannedCount = max(saved.plannedCount, saved.results.count + remaining.count)
-        activeRunDirectory = directory
-        run = nil
-        phase = .preview
-        persistPreparedRun()
-        return true
-    }
-
-    /// Remove staging folders left by an interrupted run that was not the one
-    /// being restored, so abandoned copies do not accumulate on disk.
-    private func cleanStaleStaging(keeping: URL?) {
-        guard preparedRunStore != nil else { return }
-        let root = services.stagingRoot
-        guard let names = try? FileManager.default.contentsOfDirectory(atPath: root.path) else { return }
-        let keepPath = keeping?.standardizedFileURL.path
-        for name in names {
-            let child = root.appendingPathComponent(name, isDirectory: true)
-            if child.standardizedFileURL.path == keepPath { continue }
-            try? FileManager.default.removeItem(at: child)
-        }
     }
 
     // MARK: - History and undo
@@ -1618,7 +1248,7 @@ public final class ShrinkersFlow: ObservableObject {
     }
 
     public var canUndoLastReplacement: Bool {
-        guard phase != .compressing, phase != .preview, undoingRecordID == nil else { return false }
+        guard phase != .compressing, undoingRecordID == nil else { return false }
         return lastUndoableEntry != nil
     }
 

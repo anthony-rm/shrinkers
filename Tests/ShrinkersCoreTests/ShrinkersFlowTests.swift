@@ -170,35 +170,40 @@ private func photo(_ id: String, size: Int64) -> AssetSnapshot {
         #expect(loader.loadCount == 2)
     }
 
-    @Test func selectionFollowsPresetAndThreshold() async {
+    @Test func walkFollowsPresetAndKindFilter() async {
+        let borderline = AssetSnapshot(
+            localIdentifier: "borderline", pixelWidth: 4032, pixelHeight: 3024, byteSize: 2_000_000
+        )
         let assets = [
             video("big-video", size: 200_000_000),
             photo("small-photo", size: 10_000_000),
             AssetSnapshot(localIdentifier: "live", pixelWidth: 4032, pixelHeight: 3024, isLivePhoto: true, byteSize: 80_000_000),
+            borderline,
         ]
         let flow = ShrinkersFlow(access: FakeAccess(status: .granted), loader: FakeLoader(assets: assets))
         await flow.requestAccessThenScan()
 
-        #expect(flow.selectedIdentifiers.isEmpty)
-        #expect(flow.selectedEstimatedSavings == 0)
-
         #expect(flow.preset == .keep4K)
         #expect(flow.photoFormat == .matchOriginal)
+        // Walk membership: items estimated to shrink plus unedited Live
+        // Photos, largest-first. Nothing is pre-selected.
+        #expect(flow.walkAssets.map(\.localIdentifier) == ["big-video", "live", "small-photo"])
+        #expect(flow.focusedAsset?.localIdentifier == "big-video")
+        #expect(flow.replaceMarks.isEmpty)
+        #expect(flow.keptIdentifiers.isEmpty)
 
-        flow.threshold = SelectionRules.defaultThreshold
-        #expect(flow.selectedIdentifiers == ["big-video"])
-        flow.preset = .balanced
-        let balanced = flow.selectedEstimatedSavings
-        #expect(balanced == 146_305_280)
+        flow.kindFilter = .photo
+        #expect(flow.walkAssets.map(\.localIdentifier) == ["small-photo"])
+        flow.toggleKindFilter(.photo)
+        #expect(flow.kindFilter == nil)
+        flow.toggleKindFilter(.video)
+        #expect(flow.walkAssets.map(\.localIdentifier) == ["big-video"])
+        flow.toggleKindFilter(.video)
+        #expect(flow.kindFilter == nil)
 
+        // A preset that makes the copy smaller than the original brings the
+        // borderline photo into the walk.
         flow.preset = .max
-        #expect(flow.selectedEstimatedSavings > balanced)
-
-        flow.threshold = 500_000_000
-        #expect(flow.selectedIdentifiers.isEmpty)
-        #expect(flow.selectedEstimatedSavings == 0)
-
-        flow.threshold = 5_000_000
-        #expect(flow.selectedIdentifiers == ["big-video", "small-photo"])
+        #expect(flow.walkAssets.map(\.localIdentifier) == ["big-video", "live", "small-photo", "borderline"])
     }
 }

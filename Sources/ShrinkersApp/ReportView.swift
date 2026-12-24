@@ -3,32 +3,30 @@ import SwiftUI
 
 struct ReportView: View {
     @ObservedObject var model: ShrinkersFlow
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let report = model.report ?? ScanReport(assets: [])
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 12) {
-                if let notice = model.photosReplacementBlockedReason {
-                    InlineNotice(text: notice)
-                }
-                SavingsPanel(model: model, report: report)
-                if report.assetCount > 0 {
-                    BreakdownPanel(model: model, report: report)
-                    GeometryReader { geometry in
-                        let listWidth = min(max(geometry.size.width * 0.28, 320), 420)
-                        HStack(alignment: .top, spacing: 14) {
-                            ReviewColumn(model: model, report: report)
-                                .frame(width: listWidth)
-                            if let focused = model.focusedAsset {
-                                AssetPreviewStage(model: model, asset: focused)
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        GeometryReader { geometry in
+            let listWidth = min(max(geometry.size.width * 0.28, 320), 420)
+            HStack(alignment: .top, spacing: 14) {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let notice = model.photosReplacementBlockedReason {
+                        InlineNotice(text: notice)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    Spacer(minLength: 0)
+                    SavingsPanel(model: model, report: report)
+                    if report.assetCount > 0 {
+                        BreakdownPanel(model: model, report: report)
+                        ReviewColumn(model: model, report: report)
+                            .frame(maxHeight: .infinity)
+                    } else {
+                        Spacer(minLength: 0)
+                    }
+                }
+                .frame(width: listWidth)
+                if let focused = model.focusedAsset {
+                    AssetPreviewStage(model: model, asset: focused)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             .padding(.horizontal, 28)
@@ -39,6 +37,23 @@ struct ReportView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ReportBar(model: model)
         }
+        .overlay(alignment: .top) {
+            commitNotice
+        }
+        .background(
+            KeyDownBridge(
+                onLeft: { model.focusPrevious() },
+                onRight: { model.focusNext() },
+                onUp: { model.focusPrevious() },
+                onDown: { model.focusNext() },
+                onKeep: { model.keepFocused() },
+                onCompress: { Task { await model.compressFocused() } },
+                onReplace: { model.markFocusedForReplacement() },
+                onSwipeLeft: { model.focusNext() },
+                onSwipeRight: { model.focusPrevious() }
+            )
+            .frame(width: 0, height: 0)
+        )
         .navigationTitle("Scan report")
         .navigationSubtitle(reportSubtitle(report))
         .toolbar {
@@ -56,16 +71,6 @@ struct ReportView: View {
                 .help(PresetCopy.detail(preset: model.preset, overrides: model.encodingOverrides))
                 .accessibilityLabel("Preset")
 
-                Picker("Photos", selection: $model.photoFormat) {
-                    Text("Photos: HEIC").tag(PhotoOutputFormat.heic)
-                    Text("Photos: JPEG").tag(PhotoOutputFormat.jpeg)
-                    Text("Photos: Original format").tag(PhotoOutputFormat.matchOriginal)
-                }
-                .pickerStyle(.menu)
-                .labelsHidden()
-                .fixedSize()
-                .accessibilityLabel("Photo output format")
-
                 Button {
                     model.settingsPresented = true
                 } label: {
@@ -80,6 +85,23 @@ struct ReportView: View {
             set: { if !$0 { model.cancelEditedDisclosure() } }
         )) {
             EditedDisclosureView(model: model)
+        }
+    }
+
+    @ViewBuilder
+    private var commitNotice: some View {
+        if let summary = model.lastCommit {
+            Text(CommitCopy.notice(summary))
+                .font(.callout.weight(.medium).monospacedDigit())
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .nativeGlassPill()
+                .padding(.top, 10)
+                .task(id: summary) {
+                    try? await Task.sleep(nanoseconds: 3_500_000_000)
+                    if model.lastCommit == summary { model.dismissCommitNotice() }
+                }
+                .transition(.opacity)
         }
     }
 
@@ -164,6 +186,8 @@ struct SavingsPanel: View {
     }
 }
 
+/// Kind chips: each card narrows the walk to that media kind. Stacked at the
+/// list width so a label never wraps into a narrow column.
 struct BreakdownPanel: View {
     @ObservedObject var model: ShrinkersFlow
     let report: ScanReport
@@ -171,14 +195,14 @@ struct BreakdownPanel: View {
     var body: some View {
         let estimate = report.estimate(for: model.preset, overrides: model.encodingOverrides)
         let kinds = MediaKind.allCases.filter { report.totals(for: $0).count > 0 }
-        HStack(spacing: 10) {
+        VStack(spacing: 8) {
             ForEach(kinds, id: \.self) { kind in
                 KindCard(
                     kind: kind,
                     total: report.totals(for: kind),
                     savings: estimate.savings(for: kind),
-                    selectionState: model.selectionState(for: kind),
-                    onToggle: { model.toggleSelection(of: kind) }
+                    isFilterActive: model.kindFilter == kind,
+                    onToggle: { model.toggleKindFilter(kind) }
                 )
             }
         }
@@ -189,7 +213,7 @@ struct KindCard: View {
     let kind: MediaKind
     let total: KindTotal
     let savings: Int64
-    let selectionState: KindSelectionState
+    let isFilterActive: Bool
     let onToggle: () -> Void
 
     var body: some View {
@@ -216,41 +240,30 @@ struct KindCard: View {
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
+                    .lineLimit(1)
                 }
                 Spacer(minLength: 4)
-                if selectionState != .unavailable {
-                    Image(systemName: selectionSymbol)
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(selectionState == .all ? Color.accentColor : Color.secondary)
-                        .frame(width: 20)
-                        .nativeSymbolReplaceTransition()
-                        .animation(.easeInOut(duration: 0.16), value: selectionState)
-                }
+                Image(systemName: isFilterActive ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(isFilterActive ? Color.accentColor : Color.secondary)
+                    .frame(width: 20)
+                    .nativeSymbolReplaceTransition()
+                    .animation(.easeInOut(duration: 0.16), value: isFilterActive)
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 9)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
             .nativeGlassCard(cornerRadius: 12, interactive: true)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(selectionState == .unavailable)
-        .help(selectionState == .unavailable ? "" : localized("Select or deselect all items of this kind"))
+        .help(localized("Show only this kind"))
         .accessibilityElement(children: .combine)
-        .accessibilityHint(selectionState == .unavailable ? "" : localized("Select or deselect all items of this kind"))
-    }
-
-    private var selectionSymbol: String {
-        switch selectionState {
-        case .all: return "checkmark.square.fill"
-        case .partial: return "minus.square.fill"
-        case .none: return "square"
-        case .unavailable: return "square"
-        }
+        .accessibilityHint(localized("Show only this kind"))
     }
 
     private var savingsLine: String {
-        if kind == .livePhoto { return localized("Preview to choose") }
+        if kind == .livePhoto { return localized("Convert or compress") }
         if total.bytes == 0 { return localized("Sizes unknown") }
         if savings > 0 { return localized("%@ smaller", DisplayFormat.estimated(savings)) }
         return localized("No estimated gain")
@@ -262,54 +275,64 @@ struct ReviewColumn: View {
     let report: ScanReport
 
     var body: some View {
+        let assets = model.listedAssets
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
-                Button(localized("All")) { model.selectAll() }
-                    .help(localized("Select all items that can be compressed"))
-                Button(localized("None")) { model.deselectAll() }
-                    .help(localized("Deselect all items"))
-                Button(localized("Invert")) { model.invertSelection() }
-                    .help(localized("Invert selection"))
+            HStack(spacing: 8) {
+                Text(localized("Largest items"))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
+                Toggle(localized("Show kept"), isOn: $model.showsKept)
+                    .toggleStyle(.checkbox)
+                    .controlSize(.small)
+                    .font(.caption)
             }
-            .buttonStyle(.borderless)
-            .controlSize(.regular)
-            .font(.callout.weight(.medium))
-            .disabled(report.assets.isEmpty)
-            Text(localized("Largest items"))
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.bottom, 1)
-            ScrollView {
-                LazyVStack(spacing: 1) {
-                    ForEach(Array(report.assets.enumerated()), id: \.element.id) { index, asset in
-                        ItemRow(
-                            asset: asset,
-                            preset: model.preset,
-                            overrides: model.encodingOverrides,
-                            isSelected: model.isSelected(asset),
-                            isSelectable: model.isSelectable(asset),
-                            isFocused: model.focusedAsset?.localIdentifier == asset.localIdentifier,
-                            isFolder: model.sourceIsFolder,
-                            isDemo: DemoMode.isActive,
-                            onFocus: { model.focus(on: asset) },
-                            onToggle: { model.toggleDecision(for: asset) },
-                            onDelete: { model.requestDeletion(of: asset) }
-                        )
-                        if index < report.assets.count - 1 {
-                            Divider()
-                                .padding(.leading, 64)
-                                .padding(.trailing, 6)
-                                .opacity(0.55)
+            .padding(.bottom, 1)
+            if assets.isEmpty {
+                Text(emptyLine)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 8)
+                Spacer(minLength: 0)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 1) {
+                        ForEach(Array(assets.enumerated()), id: \.element.id) { index, asset in
+                            ItemRow(
+                                asset: asset,
+                                preset: model.preset,
+                                overrides: model.encodingOverrides,
+                                isFocused: model.focusedAsset?.localIdentifier == asset.localIdentifier,
+                                isKept: model.isKept(asset),
+                                isReplaceMarked: model.isReplaceMarked(asset),
+                                failureReason: model.failureReason(for: asset),
+                                isFolder: model.sourceIsFolder,
+                                isDemo: DemoMode.isActive,
+                                onFocus: { model.focus(on: asset) },
+                                onUnkeep: { model.unkeep(asset) },
+                                onDelete: { model.requestDeletion(of: asset) }
+                            )
+                            if index < assets.count - 1 {
+                                Divider()
+                                    .padding(.leading, 58)
+                                    .padding(.trailing, 6)
+                                    .opacity(0.55)
+                            }
                         }
                     }
                 }
+                .frame(maxHeight: .infinity)
             }
-            .frame(maxHeight: .infinity)
         }
         .padding(12)
         .frame(maxHeight: .infinity, alignment: .top)
         .nativeGlassCard(cornerRadius: 14)
+    }
+
+    private var emptyLine: String {
+        if model.walkAssets.isEmpty { return localized("Nothing is expected to shrink with this setting.") }
+        if !model.showsKept && model.keptIdentifiers.isEmpty == false { return localized("All items are kept.") }
+        return localized("No items of this kind.")
     }
 }
 
@@ -322,13 +345,14 @@ struct ItemRow: View {
     let asset: AssetSnapshot
     let preset: Preset
     let overrides: EncodingOverrides
-    let isSelected: Bool
-    let isSelectable: Bool
     let isFocused: Bool
+    let isKept: Bool
+    let isReplaceMarked: Bool
+    let failureReason: String?
     let isFolder: Bool
     let isDemo: Bool
     let onFocus: () -> Void
-    let onToggle: () -> Void
+    let onUnkeep: () -> Void
     let onDelete: () -> Void
     @StateObject private var hover = RowHoverState()
 
@@ -337,26 +361,15 @@ struct ItemRow: View {
             .onHover { hover.isHovering = $0 }
             .animation(.easeOut(duration: 0.12), value: hover.isHovering)
             .contextMenu {
+                if isKept {
+                    Button(localized("Un-keep")) { onUnkeep() }
+                }
                 Button(localized("Delete…")) { onDelete() }
             }
     }
 
     private var rowBody: some View {
         HStack(spacing: 6) {
-            Toggle(isOn: Binding(
-                get: { isSelected },
-                set: { newValue in if newValue != isSelected { onToggle() } }
-            )) {
-                EmptyView()
-            }
-            .labelsHidden()
-            .toggleStyle(.checkbox)
-            .controlSize(.regular)
-            .disabled(!isSelectable)
-            .help(selectionLabel)
-            .accessibilityLabel(selectionLabel)
-            .frame(width: 22)
-
             Button(action: onFocus) {
                 HStack(spacing: 8) {
                     AssetThumbnailView(
@@ -366,11 +379,27 @@ struct ItemRow: View {
                         Text(DisplayFormat.mediaTitle(for: asset))
                             .font(.callout)
                             .lineLimit(1)
-                        if let date = asset.creationDate {
-                            Text(DisplayFormat.date(date))
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
+                        HStack(spacing: 4) {
+                            if let date = asset.creationDate {
+                                Text(DisplayFormat.date(date))
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            if isKept {
+                                Text(localized("Kept"))
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                            } else if isReplaceMarked {
+                                Text(localized("Replace"))
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(.tint)
+                            } else if failureReason != nil {
+                                Image(systemName: "exclamationmark.triangle")
+                                    .font(.caption2)
+                                    .foregroundStyle(.orange)
+                                    .help(failureReason ?? "")
+                            }
                         }
                     }
                     Spacer(minLength: 4)
@@ -378,10 +407,12 @@ struct ItemRow: View {
                         Text(sizeLine)
                             .font(.caption.monospacedDigit())
                             .lineLimit(1)
-                        Text(DisplayFormat.projectedLine(for: asset, preset: preset, overrides: overrides))
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                        if !isKept {
+                            Text(DisplayFormat.projectedLine(for: asset, preset: preset, overrides: overrides))
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
                     }
                 }
                 .padding(.vertical, 6)
@@ -389,8 +420,19 @@ struct ItemRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("\(DisplayFormat.mediaTitle(for: asset)), \(sizeLine), \(DisplayFormat.projectedLine(for: asset, preset: preset, overrides: overrides))")
-            .accessibilityHint(localized("Preview this item"))
+            .accessibilityLabel("\(DisplayFormat.mediaTitle(for: asset)), \(sizeLine), \(stateLine)")
+            .accessibilityHint(localized("Show this item"))
+            if isKept {
+                Button(action: onUnkeep) {
+                    Image(systemName: "arrow.uturn.backward")
+                        .font(.caption.weight(.medium))
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .help(localized("Un-keep"))
+                .accessibilityLabel(localized("Un-keep"))
+            }
         }
         .padding(.horizontal, 4)
         .background(
@@ -403,10 +445,15 @@ struct ItemRow: View {
         )
     }
 
+    private var stateLine: String {
+        if isKept { return localized("Kept") }
+        if isReplaceMarked { return localized("Replace") }
+        return DisplayFormat.projectedLine(for: asset, preset: preset, overrides: overrides)
+    }
+
     private var rowFill: Color {
         if isFocused { return Color.primary.opacity(hover.isHovering ? 0.10 : 0.07) }
         if hover.isHovering { return Color.primary.opacity(0.055) }
-        if isSelected { return Color.accentColor.opacity(0.055) }
         return .clear
     }
 
@@ -414,11 +461,6 @@ struct ItemRow: View {
         if isFocused { return Color.primary.opacity(0.14) }
         if hover.isHovering { return Color.primary.opacity(0.08) }
         return .clear
-    }
-
-    private var selectionLabel: String {
-        if !isSelectable { return localized("Skipped") }
-        return isSelected ? localized("Selected for compression") : localized("Kept")
     }
 
     private var sizeLine: String {
@@ -466,60 +508,71 @@ struct ReportBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let count = model.selectedItems.count
-        let savings = model.selectedEstimatedSavings
+        let count = model.markedReplacementCount
+        let savings = model.markedReplacementSavedBytes
         HStack(spacing: 10) {
             HStack(spacing: 10) {
-                Text(Self.selectionSummary(count: count, savings: savings))
+                Text(positionLine)
                     .font(.callout.weight(.medium))
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
                     .lineLimit(1)
                     .padding(.leading, 4)
                     .nativeNumericTextTransition()
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.20), value: model.focusedIdentifier)
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.20), value: count)
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.20), value: savings)
                 Divider().frame(height: 20)
                 Button {
-                    model.requestDeletionOfSelected()
+                    if let asset = model.focusedAsset { model.requestDeletion(of: asset) }
                 } label: {
                     Label(localized("Delete…"), systemImage: "trash")
                 }
                 .nativeBarButton()
-                .disabled(count == 0 || model.isDeleting)
+                .disabled(model.focusedAsset == nil || model.isDeleting || model.isCompressingFocused)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
             .nativeGlassBar(cornerRadius: 22)
-            Button {
-                Task { await model.startQueue() }
-            } label: {
-                Label(Self.compressTitle(count: count), systemImage: "arrow.down.right.and.arrow.up.left")
+            if model.isCompressingFocused {
+                Button(localized("Stop")) {
+                    model.stopFocusedCompression()
+                }
+                .nativeProminentButton()
+                .controlSize(.large)
+                .help(localized("Stop compressing this item"))
+            } else {
+                Button {
+                    Task { await model.requestCommit() }
+                } label: {
+                    Label(Self.commitTitle(count: count, savings: savings), systemImage: "arrow.down.right.and.arrow.up.left")
+                }
+                .nativeProminentButton()
+                .controlSize(.large)
+                .disabled(!model.canCommitReplacements)
+                .help(model.photosReplacementBlockedReason
+                      ?? localized("Replace the marked originals with their compressed copies"))
             }
-            .nativeProminentButton()
-            .controlSize(.large)
-            .disabled(count == 0 || model.photosReplacementBlockedReason != nil)
-            .help(model.photosReplacementBlockedReason ?? localized("Compress the selected items into verified copies"))
         }
         .padding(.horizontal, 27)
         .padding(.bottom, 13)
         .padding(.top, 4)
     }
 
-    static func selectionSummary(count: Int, savings: Int64) -> String {
-        guard count > 0 else { return localized("Nothing selected") }
-        guard savings > 0 else {
-            return count == 1 ? localized("1 item") : localized("%d items", count)
+    private var positionLine: String {
+        let walk = model.walkAssets
+        guard !walk.isEmpty, let focused = model.focusedAsset,
+              let index = walk.firstIndex(where: { $0.localIdentifier == focused.localIdentifier }) else {
+            return localized("Item —")
         }
-        let estimated = DisplayFormat.estimated(savings)
-        return count == 1
-            ? localized("1 item · %@ estimated", estimated)
-            : localized("%d items · %@ estimated", count, estimated)
+        return localized("Item %d of %d", index + 1, walk.count)
     }
 
-    static func compressTitle(count: Int) -> String {
-        if count <= 0 { return localized("Compress") }
-        return count == 1 ? localized("Compress 1 item") : localized("Compress %d items", count)
+    static func commitTitle(count: Int, savings: Int64) -> String {
+        guard count > 0 else { return localized("Replace") }
+        let freed = DisplayFormat.bytes(savings)
+        return count == 1
+            ? localized("Replace 1 original · free %@", freed)
+            : localized("Replace %d originals · free %@", count, freed)
     }
 }
 

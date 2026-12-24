@@ -29,12 +29,11 @@ struct ComparisonInput: Equatable {
     }
 }
 
-/// Shared state for one comparison: divider position, playback and zoom
-/// forwarding. Images publish almost nothing; videos publish time at 10 Hz so
-/// the play/pause button and scrubber stay live.
+/// Shared state for one comparison: playback and zoom forwarding. Images
+/// publish almost nothing; videos publish time at 10 Hz so the play/pause
+/// button and scrubber stay live.
 @MainActor
 final class ComparisonController: ObservableObject {
-    @Published var divider: CGFloat = 0.5
     @Published var showsDifference = false
     @Published private(set) var isPlaying = false
     @Published private(set) var currentTime: TimeInterval = 0
@@ -56,7 +55,6 @@ final class ComparisonController: ObservableObject {
         canvas = existingCanvas
         loadedIdentity = input.identity
         showsDifference = false
-        divider = 0.5
         currentTime = 0
         duration = input.duration
         guard input.kind == .video else {
@@ -197,10 +195,10 @@ final class ComparisonController: ObservableObject {
 
 // MARK: - Canvas
 
-/// One AppKit canvas that draws the original on the left of the divider and
-/// the compressed copy on the right, with the same zoom/pan transform on both
-/// so the split always lines up. Videos use two AVPlayerLayers (original as
-/// the clock, compressed muted and re-synced on drift).
+/// One AppKit canvas split 50/50: the original fills the left pane and the
+/// compressed copy the right. Both panes share one zoom/pan transform, so the
+/// same region is always in view on both sides. Videos use two AVPlayerLayers
+/// (original as the clock, compressed muted and re-synced on drift).
 final class ComparisonCanvasView: NSView {
     private let originalContainer = CALayer()
     private let compressedContainer = CALayer()
@@ -213,7 +211,6 @@ final class ComparisonCanvasView: NSView {
     private var compressedImage: CGImage?
     private(set) var input: ComparisonInput?
     private weak var controller: ComparisonController?
-    private var divider: CGFloat = 0.5
     private var zoom: CGFloat = 1
     private var pan = CGPoint.zero
     private var lastDragPoint: NSPoint?
@@ -355,13 +352,6 @@ final class ComparisonCanvasView: NSView {
         controller?.canvas = nil
     }
 
-    func setDivider(_ value: CGFloat) {
-        let clamped = min(max(value, 0), 1)
-        guard abs(clamped - divider) > 0.0005 else { return }
-        divider = clamped
-        applyLayout()
-    }
-
     private static func loadImage(_ url: URL) -> CGImage? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         let options: [CFString: Any] = [
@@ -424,25 +414,37 @@ final class ComparisonCanvasView: NSView {
         )
     }
 
+    /// Half of the canvas: the left pane holds the original, the right pane
+    /// the compressed copy.
+    private func paneRect(_ index: Int) -> CGRect {
+        let half = bounds.width / 2
+        return CGRect(x: index == 0 ? 0 : half, y: 0, width: half, height: bounds.height)
+    }
+
     private func applyLayout() {
         guard let root = layer else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let bounds = self.bounds
-        let split = min(max(divider, 0), 1) * bounds.width
+        let left = paneRect(0)
+        let right = paneRect(1)
         root.bounds = bounds
         originalContainer.frame = bounds
         compressedContainer.frame = bounds
-        originalMask.frame = CGRect(x: 0, y: 0, width: split, height: bounds.height)
-        compressedMask.frame = CGRect(x: split, y: 0, width: max(0, bounds.width - split), height: bounds.height)
+        originalMask.frame = left
+        compressedMask.frame = right
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-        let centered = CGPoint(x: bounds.midX + pan.x, y: bounds.midY + pan.y)
-        let mediaLayers: [CALayer] = [originalMediaLayer, compressedMediaLayer, differenceLayer].compactMap { $0 }
-        for media in mediaLayers {
-            media.bounds = CGRect(origin: .zero, size: bounds.size)
-            media.position = centered
+        for (media, pane) in [(originalMediaLayer, left), (compressedMediaLayer, right)] {
+            guard let media else { continue }
+            media.bounds = CGRect(origin: .zero, size: pane.size)
+            media.position = CGPoint(x: pane.midX + pan.x, y: pane.midY + pan.y)
             media.transform = CATransform3DMakeScale(zoom, zoom, 1)
             media.contentsScale = scale
+        }
+        if differenceLayer.superlayer == root {
+            differenceLayer.bounds = bounds
+            differenceLayer.position = CGPoint(x: bounds.midX, y: bounds.midY)
+            differenceLayer.contentsScale = scale
         }
         CATransaction.commit()
     }
@@ -454,17 +456,22 @@ final class ComparisonCanvasView: NSView {
             return CGFloat(input.pixelWidth) / CGFloat(input.pixelHeight)
         }
         guard bounds.width > 0, bounds.height > 0 else { return 3 / 2 }
-        return bounds.width / bounds.height
+        return max(1, bounds.width / 2) / bounds.height
+    }
+
+    private var paneSize: CGSize {
+        CGSize(width: bounds.width / 2, height: bounds.height)
     }
 
     private func fitSize() -> CGSize {
-        guard bounds.width > 0, bounds.height > 0 else { return .zero }
+        let pane = paneSize
+        guard pane.width > 0, pane.height > 0 else { return .zero }
         let aspect = mediaAspect
-        let boundsAspect = bounds.width / bounds.height
-        if aspect >= boundsAspect {
-            return CGSize(width: bounds.width, height: bounds.width / aspect)
+        let paneAspect = pane.width / pane.height
+        if aspect >= paneAspect {
+            return CGSize(width: pane.width, height: pane.width / aspect)
         }
-        return CGSize(width: bounds.height * aspect, height: bounds.height)
+        return CGSize(width: pane.height * aspect, height: pane.height)
     }
 
     private var actualZoom: CGFloat {
@@ -477,10 +484,11 @@ final class ComparisonCanvasView: NSView {
 
     private func clampPan() {
         let fit = fitSize()
+        let pane = paneSize
         let drawnWidth = fit.width * zoom
         let drawnHeight = fit.height * zoom
-        let maxX = max(0, (drawnWidth - bounds.width) / 2)
-        let maxY = max(0, (drawnHeight - bounds.height) / 2)
+        let maxX = max(0, (drawnWidth - pane.width) / 2)
+        let maxY = max(0, (drawnHeight - pane.height) / 2)
         pan.x = min(maxX, max(-maxX, pan.x))
         pan.y = min(maxY, max(-maxY, pan.y))
     }
@@ -492,32 +500,41 @@ final class ComparisonCanvasView: NSView {
     }
 
     func zoom(by factor: CGFloat, around point: CGPoint?) {
-        guard bounds.width > 1, bounds.height > 1 else { return }
-        let anchor = point ?? CGPoint(x: bounds.midX, y: bounds.midY)
+        let pane = paneSize
+        guard pane.width > 1, pane.height > 1 else { return }
+        let anchor = point ?? CGPoint(x: pane.width / 2, y: pane.height / 2)
+        let paneCenter = CGPoint(x: pane.width / 2, y: pane.height / 2)
+        let anchorInPane = CGPoint(x: anchor.x - paneCenter.x, y: anchor.y - paneCenter.y)
         let old = zoom
         let next = min(maximumZoom, max(minimumZoom, old * factor))
         guard abs(next - old) > 0.001 else { return }
         let fit = fitSize()
-        let center = CGPoint(x: bounds.midX, y: bounds.midY)
         let oldOrigin = CGPoint(
-            x: center.x - fit.width * old / 2 + pan.x,
-            y: center.y - fit.height * old / 2 + pan.y
+            x: -fit.width * old / 2 + pan.x,
+            y: -fit.height * old / 2 + pan.y
         )
         let local = CGPoint(
-            x: (anchor.x - oldOrigin.x) / old,
-            y: (anchor.y - oldOrigin.y) / old
+            x: (anchorInPane.x - oldOrigin.x) / old,
+            y: (anchorInPane.y - oldOrigin.y) / old
         )
         let newOrigin = CGPoint(
-            x: anchor.x - local.x * next,
-            y: anchor.y - local.y * next
+            x: anchorInPane.x - local.x * next,
+            y: anchorInPane.y - local.y * next
         )
         pan = CGPoint(
-            x: newOrigin.x - center.x + fit.width * next / 2,
-            y: newOrigin.y - center.y + fit.height * next / 2
+            x: newOrigin.x + fit.width * next / 2,
+            y: newOrigin.y + fit.height * next / 2
         )
         zoom = next
         clampPan()
         applyLayout()
+    }
+
+    /// The anchor point expressed inside the pane it falls in.
+    private func panePoint(for location: CGPoint) -> CGPoint {
+        let pane = paneSize
+        let originX = location.x < pane.width ? 0 : pane.width
+        return CGPoint(x: location.x - originX, y: location.y)
     }
 
     private func toggleZoom(at point: CGPoint) {
@@ -540,17 +557,17 @@ final class ComparisonCanvasView: NSView {
     }
 
     override func magnify(with event: NSEvent) {
-        zoom(by: 1 + event.magnification, around: convert(event.locationInWindow, from: nil))
+        zoom(by: 1 + event.magnification, around: panePoint(for: convert(event.locationInWindow, from: nil)))
     }
 
     override func smartMagnify(with event: NSEvent) {
-        toggleZoom(at: convert(event.locationInWindow, from: nil))
+        toggleZoom(at: panePoint(for: convert(event.locationInWindow, from: nil)))
     }
 
     override func scrollWheel(with event: NSEvent) {
         if event.modifierFlags.contains(.command) || event.modifierFlags.contains(.option) {
             let factor = max(0.5, min(1.5, 1 + event.scrollingDeltaY * 0.01))
-            zoom(by: factor, around: convert(event.locationInWindow, from: nil))
+            zoom(by: factor, around: panePoint(for: convert(event.locationInWindow, from: nil)))
         } else if zoom > minimumZoom * 1.01 {
             pan.x -= event.scrollingDeltaX
             pan.y -= event.scrollingDeltaY
@@ -563,7 +580,7 @@ final class ComparisonCanvasView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         if event.clickCount == 2 {
-            toggleZoom(at: convert(event.locationInWindow, from: nil))
+            toggleZoom(at: panePoint(for: convert(event.locationInWindow, from: nil)))
             return
         }
         lastDragPoint = convert(event.locationInWindow, from: nil)
@@ -596,7 +613,6 @@ struct ComparisonCanvasRepresentable: NSViewRepresentable {
 
     func updateNSView(_ nsView: ComparisonCanvasView, context: Context) {
         nsView.configure(input: input, controller: controller)
-        nsView.setDivider(controller.divider)
         nsView.refreshPhotoMode()
     }
 
@@ -607,11 +623,9 @@ struct ComparisonCanvasRepresentable: NSViewRepresentable {
 
 // MARK: - Comparison view
 
-/// Reusable before/after comparison: drag the centre handle to wipe between
-/// the original (left) and compressed copy (right). Pinch, ⌥/⌘-scroll,
-/// double-click and drag zoom/pan; videos autoplay in sync with a play button
-/// and scrubber.
-struct BeforeAfterComparison: View {
+/// Side-by-side comparison: original left, compressed copy right, 50/50, with
+/// one zoom/pan (photos) or one playback clock (videos) driving both panes.
+struct SideBySideComparison: View {
     let item: PreparedItem
     @ObservedObject var controller: ComparisonController
 
@@ -633,8 +647,8 @@ struct BeforeAfterComparison: View {
     }
 }
 
-/// Verified facts and real savings for a prepared copy, shared by the batch
-/// preview screen and the main-window preview stage.
+/// Verified facts and real savings for a prepared copy, shared by the stage
+/// and the comparison window.
 struct PreparedFactsStrip: View {
     let item: PreparedItem
 
@@ -663,7 +677,7 @@ struct PreparedFactsStrip: View {
         parts.append("\(width) × \(height)")
         if item.asset.kind == .video {
             let duration = facts?.duration ?? item.asset.duration
-            if duration > 0 { parts.append(DisplayFormat.duration(duration)) }
+            if duration > 0 && item.trimRange == nil { parts.append(DisplayFormat.duration(duration)) }
             if facts?.hasAudio == true { parts.append(localized("audio kept")) }
         }
         return parts.joined(separator: " · ")
@@ -684,45 +698,32 @@ private struct CompareChrome: View {
     let savedPercent: Int?
 
     var body: some View {
-        GeometryReader { geometry in
-            let width = max(1, geometry.size.width)
-            let height = max(1, geometry.size.height)
-            let x = min(max(controller.divider, 0), 1) * width
-            let showingDifference = kind == .photo && controller.showsDifference
-            ZStack {
-                VStack {
-                    HStack(alignment: .top) {
-                        if showingDifference {
-                            label("\(localized("Difference")) ×32")
-                        } else {
-                            label(localized("Original"))
-                            Spacer()
-                            label(savedPercent.map {
-                                localized("Compressed · %d%% smaller", $0)
-                            } ?? localized("Compressed"))
-                        }
-                    }
-                    .padding(12)
-                    .allowsHitTesting(false)
+        VStack {
+            HStack(alignment: .top) {
+                if kind == .photo && controller.showsDifference {
+                    label("\(localized("Difference")) ×32")
+                } else {
+                    label(localized("Original"))
                     Spacer()
-                    HStack(alignment: .bottom, spacing: 8) {
-                        if kind == .video {
-                            videoControls
-                        }
-                        Spacer(minLength: 8)
-                        if kind == .photo {
-                            differenceControl
-                        }
-                        zoomControls
-                    }
-                    .padding(12)
-                }
-
-                if !showingDifference {
-                    dividerHandle(width: width, height: height, x: x)
+                    label(savedPercent.map {
+                        localized("Compressed · %d%% smaller", $0)
+                    } ?? localized("Compressed"))
                 }
             }
-            .coordinateSpace(name: "compare")
+            .padding(12)
+            .allowsHitTesting(false)
+            Spacer()
+            HStack(alignment: .bottom, spacing: 8) {
+                if kind == .video {
+                    videoControls
+                }
+                Spacer(minLength: 8)
+                if kind == .photo {
+                    differenceControl
+                }
+                zoomControls
+            }
+            .padding(12)
         }
     }
 
@@ -733,39 +734,6 @@ private struct CompareChrome: View {
             .padding(.horizontal, 9)
             .padding(.vertical, 4)
             .nativeGlassPill()
-    }
-
-    private func dividerHandle(width: CGFloat, height: CGFloat, x: CGFloat) -> some View {
-        ZStack {
-            Rectangle()
-                .fill(Color.white.opacity(0.9))
-                .frame(width: 2)
-                .shadow(color: .black.opacity(0.35), radius: 2)
-            ZStack {
-                Circle()
-                    .fill(Color.white)
-                    .frame(width: 36, height: 36)
-                    .shadow(color: .black.opacity(0.35), radius: 4, y: 1)
-                HStack(spacing: 3) {
-                    Image(systemName: "chevron.left")
-                    Image(systemName: "chevron.right")
-                }
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Color.black.opacity(0.72))
-            }
-        }
-        .frame(width: 34, height: height)
-        .contentShape(Rectangle())
-        .position(x: x, y: height / 2)
-        .gesture(
-            DragGesture(minimumDistance: 0, coordinateSpace: .named("compare"))
-                .onChanged { value in
-                    controller.divider = min(max(value.location.x / width, 0), 1)
-                }
-        )
-        .help(localized("Drag to compare"))
-        .accessibilityLabel(localized("Comparison position"))
-        .accessibilityValue("\(Int((controller.divider * 100).rounded()))%")
     }
 
     private var videoControls: some View {

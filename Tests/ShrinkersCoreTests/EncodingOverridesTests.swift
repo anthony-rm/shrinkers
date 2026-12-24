@@ -120,12 +120,13 @@ import Testing
                 videoBitsPerPixelPerFrame: 0.02, photoQuality: 0.7,
                 keyFrameIntervalSeconds: 4, audioBitrate: 128_000, videoCodec: .h264
             ),
-            autoReplaceAfterCompression: true
+            photoFormat: .heic
         )
         store.save(settings)
         let loaded = store.load()
         #expect(loaded == settings)
         #expect(loaded.overrides.videoCodec == .h264)
+        #expect(loaded.photoFormat == .heic)
 
         defaults.set(Data("not json".utf8), forKey: "settings")
         #expect(store.load() == CompressionSettings())
@@ -133,6 +134,15 @@ import Testing
         store.save(settings)
         store.reset()
         #expect(store.load() == CompressionSettings())
+    }
+
+    @Test func settingsIgnoreRetiredAutoReplaceAndConcurrencyKeys() throws {
+        let legacy = Data(
+            #"{"overrides":{"videoCodec":"hevc"},"autoReplaceAfterCompression":true,"maxConcurrentCompressions":3}"#.utf8
+        )
+        let settings = try JSONDecoder().decode(CompressionSettings.self, from: legacy)
+        #expect(settings.photoFormat == .matchOriginal)
+        #expect(settings.overrides.isDefault)
     }
 
     @Test func overridesDecodeWhenKeysAreMissing() throws {
