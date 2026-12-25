@@ -36,6 +36,7 @@ enum DemoMode {
     static var openKeep = false
     static var openCommit = false
     static var openLivePhoto = false
+    static var sideBySideComparison = false
     static var didApplyScene = false
     static var snapshotDirectory: URL?
 
@@ -57,10 +58,12 @@ enum DemoMode {
         openSettings = arguments.contains("--demo-settings")
         openDelete = arguments.contains("--demo-delete")
         openLivePhoto = arguments.contains("--demo-live")
+        sideBySideComparison = arguments.contains("--demo-side-by-side")
         onboardingOnly = arguments.contains("--demo-onboarding")
         isActive = snapshotDirectory != nil
             || arguments.contains("--demo")
             || arguments.contains("--demo-onboarding")
+            || sideBySideComparison
             || openCompress
             || openDisclosure
             || openCompare
@@ -135,6 +138,9 @@ enum DemoMode {
             stagingRoot: root.appendingPathComponent("Staging", isDirectory: true)
         )
         let flow = ShrinkersFlow(access: adapter, loader: adapter, services: services, sessionStore: nil)
+        if sideBySideComparison {
+            flow.comparisonStyle = .sideBySide
+        }
         return flow
     }
 

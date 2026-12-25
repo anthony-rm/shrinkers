@@ -22,8 +22,6 @@ struct KeyDownBridge: NSViewRepresentable {
     var onCompress: (() -> Void)? = nil
     var onReplace: (() -> Void)? = nil
     var onCommandDelete: (() -> Void)? = nil
-    var onSwipeLeft: (() -> Void)? = nil
-    var onSwipeRight: (() -> Void)? = nil
 
     func makeNSView(context: Context) -> KeyCatcher {
         let view = KeyCatcher()
@@ -51,8 +49,6 @@ struct KeyDownBridge: NSViewRepresentable {
         view.onCompress = onCompress
         view.onReplace = onReplace
         view.onCommandDelete = onCommandDelete
-        view.onSwipeLeft = onSwipeLeft
-        view.onSwipeRight = onSwipeRight
         view.updateMonitorsIfNeeded()
     }
 
@@ -68,15 +64,8 @@ struct KeyDownBridge: NSViewRepresentable {
         var onCompress: (() -> Void)?
         var onReplace: (() -> Void)?
         var onCommandDelete: (() -> Void)?
-        var onSwipeLeft: (() -> Void)?
-        var onSwipeRight: (() -> Void)?
 
         private var monitor: Any?
-        private var scrollMonitor: Any?
-        private var swipeAccumX: CGFloat = 0
-        private var swipeAccumY: CGFloat = 0
-        private var swipeFired = false
-        private var swipeReset: DispatchWorkItem?
 
         override var acceptsFirstResponder: Bool { true }
         override var canBecomeKeyView: Bool { true }
@@ -88,7 +77,6 @@ struct KeyDownBridge: NSViewRepresentable {
                 return
             }
             installMonitorIfNeeded()
-            installScrollMonitorIfNeeded()
             // Sheets become key only after presentation; capturing on this
             // run-loop turn (not construction) is what makes Esc/arrows work
             // without a click.
@@ -100,8 +88,6 @@ struct KeyDownBridge: NSViewRepresentable {
 
         deinit {
             if let monitor { NSEvent.removeMonitor(monitor) }
-            if let scrollMonitor { NSEvent.removeMonitor(scrollMonitor) }
-            swipeReset?.cancel()
         }
 
         func tearDown() {
@@ -109,18 +95,11 @@ struct KeyDownBridge: NSViewRepresentable {
                 NSEvent.removeMonitor(monitor)
                 self.monitor = nil
             }
-            if let scrollMonitor {
-                NSEvent.removeMonitor(scrollMonitor)
-                self.scrollMonitor = nil
-            }
-            swipeReset?.cancel()
-            swipeReset = nil
         }
 
         func updateMonitorsIfNeeded() {
             guard window != nil else { return }
             installMonitorIfNeeded()
-            installScrollMonitorIfNeeded()
         }
 
         private func installMonitorIfNeeded() {
@@ -129,57 +108,6 @@ struct KeyDownBridge: NSViewRepresentable {
                 guard let self, event.window === self.window else { return event }
                 return self.handle(event) ? nil : event
             }
-        }
-
-        private func installScrollMonitorIfNeeded() {
-            guard scrollMonitor == nil else { return }
-            scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
-                guard let self, event.window === self.window else { return event }
-                return self.handleScroll(event) ? nil : event
-            }
-        }
-
-        /// Two-finger horizontal swipe on a trackpad: accumulated movement in
-        /// one gesture, one callback per swipe (momentum is ignored), and
-        /// vertical scrolling is left untouched for the stream.
-        private func handleScroll(_ event: NSEvent) -> Bool {
-            guard onSwipeLeft != nil || onSwipeRight != nil else { return false }
-            guard event.hasPreciseScrollingDeltas else { return false }
-            guard event.modifierFlags
-                .intersection([.command, .option, .control, .shift]).isEmpty else { return false }
-            // Momentum after the fingers lift must not fire a second swipe.
-            guard event.momentumPhase.isEmpty else { return false }
-            if event.phase == .began || event.phase == .mayBegin {
-                swipeAccumX = 0
-                swipeAccumY = 0
-                swipeFired = false
-            }
-            swipeAccumX += event.scrollingDeltaX
-            swipeAccumY += event.scrollingDeltaY
-            scheduleSwipeReset()
-            guard !swipeFired,
-                  abs(swipeAccumX) > 70,
-                  abs(swipeAccumX) > abs(swipeAccumY) * 1.6 else { return false }
-            swipeFired = true
-            // With natural scrolling, fingers moving left give a negative
-            // horizontal delta: left swipe = next, right swipe = previous.
-            if swipeAccumX < 0 {
-                onSwipeLeft?()
-            } else {
-                onSwipeRight?()
-            }
-            return true
-        }
-
-        private func scheduleSwipeReset() {
-            swipeReset?.cancel()
-            let work = DispatchWorkItem { [weak self] in
-                self?.swipeAccumX = 0
-                self?.swipeAccumY = 0
-                self?.swipeFired = false
-            }
-            swipeReset = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
         }
 
         override func keyDown(with event: NSEvent) {

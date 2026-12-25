@@ -48,9 +48,7 @@ struct ReportView: View {
                 onDown: { model.focusNext() },
                 onKeep: { model.keepFocused() },
                 onCompress: { Task { await model.compressFocused() } },
-                onReplace: { model.markFocusedForReplacement() },
-                onSwipeLeft: { model.focusNext() },
-                onSwipeRight: { model.focusPrevious() }
+                onReplace: { model.markFocusedForReplacement() }
             )
             .frame(width: 0, height: 0)
         )

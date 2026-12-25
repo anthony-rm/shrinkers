@@ -5,6 +5,15 @@ public enum VideoCodec: String, Codable, CaseIterable, Sendable {
     case h264
 }
 
+/// How the comparison shows the original and the compressed copy.
+public enum ComparisonStyle: String, Codable, CaseIterable, Sendable {
+    /// One canvas with a draggable centre bar: left of the bar is the
+    /// original, right of it the compressed copy.
+    case wipe
+    /// Two equal panes: original left, compressed copy right.
+    case sideBySide
+}
+
 /// Power-user overrides applied on top of the selected preset. Average users
 /// never need to see these; leaving a field nil keeps the preset's value.
 public struct EncodingOverrides: Codable, Equatable, Sendable {
@@ -104,23 +113,29 @@ public struct EncodingOverrides: Codable, Equatable, Sendable {
 public struct CompressionSettings: Codable, Equatable, Sendable {
     public var overrides: EncodingOverrides
     public var photoFormat: PhotoOutputFormat
+    /// How the stage shows original vs compressed: wipe with a movable bar
+    /// (default) or both side by side.
+    public var comparisonStyle: ComparisonStyle
 
     public init(
         overrides: EncodingOverrides = .none,
-        photoFormat: PhotoOutputFormat = .matchOriginal
+        photoFormat: PhotoOutputFormat = .matchOriginal,
+        comparisonStyle: ComparisonStyle = .wipe
     ) {
         self.overrides = overrides
         self.photoFormat = photoFormat
+        self.comparisonStyle = comparisonStyle
     }
 
     private enum CodingKeys: String, CodingKey {
-        case overrides, photoFormat
+        case overrides, photoFormat, comparisonStyle
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         overrides = try container.decodeIfPresent(EncodingOverrides.self, forKey: .overrides) ?? .none
         photoFormat = try container.decodeIfPresent(PhotoOutputFormat.self, forKey: .photoFormat) ?? .matchOriginal
+        comparisonStyle = try container.decodeIfPresent(ComparisonStyle.self, forKey: .comparisonStyle) ?? .wipe
     }
 }
 

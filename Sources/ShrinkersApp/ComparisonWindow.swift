@@ -130,9 +130,7 @@ struct ComparisonWindowView: View {
                 onEscape: { model.closeComparisonWindow() },
                 onKeep: { model.keepFocused() },
                 onCompress: { Task { await model.compressFocused() } },
-                onReplace: { model.markFocusedForReplacement() },
-                onSwipeLeft: { model.focusNext() },
-                onSwipeRight: { model.focusPrevious() }
+                onReplace: { model.markFocusedForReplacement() }
             )
             .frame(width: 0, height: 0)
         )
@@ -184,7 +182,7 @@ struct ComparisonWindowView: View {
                     )
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                 } else {
-                    SideBySideComparison(item: item, controller: controller)
+                    ComparisonView(item: item, style: model.comparisonStyle, controller: controller)
                 }
                 PreparedFactsStrip(item: item)
             }

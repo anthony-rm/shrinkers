@@ -79,6 +79,11 @@ public final class ShrinkersFlow: ObservableObject {
     @Published public var photoFormat: PhotoOutputFormat = .matchOriginal {
         didSet { if oldValue != photoFormat { settingsDidChange() } }
     }
+    /// Comparison layout: a movable bar (default) or side by side. Purely
+    /// presentational, so changing it never invalidates staged copies.
+    @Published public var comparisonStyle: ComparisonStyle = .wipe {
+        didSet { if oldValue != comparisonStyle { persistSettings() } }
+    }
 
     /// Power-user tuning; average users only touch the preset.
     @Published public var encodingOverrides: EncodingOverrides = .none {
@@ -147,9 +152,10 @@ public final class ShrinkersFlow: ObservableObject {
     private var stopRequested = false
     private var compressionGeneration = 0
     private var activeEncodeDirectory: URL?
-    /// Verified copies for items under review, keyed by asset. Items marked
-    /// Replace keep theirs until commit; kept and undecided items release at
-    /// the next focus move.
+    /// Verified copies for items under review, keyed by asset. A compressed
+    /// copy stays cached across focus moves so a mis-click never throws away
+    /// encoding work; Keep discards it, a commit consumes it, and setting,
+    /// scan or source changes invalidate every cached copy.
     private var stagedItems: [String: PreparedItem] = [:]
     private var stagedDirectories: [String: URL] = [:]
 
@@ -177,6 +183,7 @@ public final class ShrinkersFlow: ObservableObject {
         if let settings = settingsStore?.load() {
             self.encodingOverrides = settings.overrides
             self.photoFormat = settings.photoFormat
+            self.comparisonStyle = settings.comparisonStyle
         }
     }
 
@@ -185,7 +192,8 @@ public final class ShrinkersFlow: ObservableObject {
     private func persistSettings() {
         settingsStore?.save(CompressionSettings(
             overrides: encodingOverrides,
-            photoFormat: photoFormat
+            photoFormat: photoFormat,
+            comparisonStyle: comparisonStyle
         ))
     }
 
@@ -531,7 +539,6 @@ public final class ShrinkersFlow: ObservableObject {
         guard phase == .report else { return }
         guard focusedIdentifier != asset.localIdentifier else { return }
         cancelInFlightEncode()
-        releaseStagedCopyForFocusMove(from: focusedIdentifier)
         focusedIdentifier = asset.localIdentifier
         restoreStagedStateForFocus()
     }
@@ -642,10 +649,11 @@ public final class ShrinkersFlow: ObservableObject {
     }
 
     /// The focused item can be encoded now. Live Photos first need a stage
-    /// variant (Convert to Still / Compress Live Photo) to plan their output.
+    /// variant (Convert to Still / Compress Live Photo) to plan their output,
+    /// and an item whose verified copy is already cached needs no encoding.
     public var canCompressFocused: Bool {
         guard phase == .report, !isCompressingFocused, let asset = focusedAsset,
-              isWalkMember(asset) else { return false }
+              isWalkMember(asset), stagedItems[asset.localIdentifier] == nil else { return false }
         if asset.kind == .livePhoto {
             return variants[asset.localIdentifier]?.livePhotoAction != nil
         }
@@ -655,7 +663,14 @@ public final class ShrinkersFlow: ObservableObject {
     /// Encode the focused item into staging without touching the library, so
     /// the stage can show the real compressed result next to the original.
     public func compressFocused() async {
-        guard canCompressFocused, let asset = focusedAsset else { return }
+        guard canCompressFocused else { return }
+        await encodeFocused()
+    }
+
+    /// Encode (or re-encode after a variant change) the focused item into a
+    /// fresh staging folder; the verified copy is cached per item afterwards.
+    private func encodeFocused() async {
+        guard let asset = focusedAsset else { return }
         itemFailures.removeValue(forKey: asset.localIdentifier)
         // Compressing an item puts it back under review: its keep mark and any
         // earlier Replace mark no longer describe what is on the stage.
@@ -764,7 +779,7 @@ public final class ShrinkersFlow: ObservableObject {
         var variant = variants[asset.localIdentifier] ?? ReviewVariant()
         variant.trimRange = range
         variants[asset.localIdentifier] = variant
-        await compressFocused()
+        await encodeFocused()
     }
 
     /// Unedited Live Photos get explicit Convert to Still / Compress Live
@@ -782,7 +797,7 @@ public final class ShrinkersFlow: ObservableObject {
         variants[asset.localIdentifier] = ReviewVariant(
             livePhotoAction: action, livePhotoStillFrameTime: stillFrameTime
         )
-        await compressFocused()
+        await encodeFocused()
     }
 
     // MARK: - Stage: decisions
@@ -999,7 +1014,6 @@ public final class ShrinkersFlow: ObservableObject {
     private func moveFocusAfterCommit() {
         cancelInFlightEncode()
         let old = focusedIdentifier
-        releaseStagedCopyForFocusMove(from: old)
         let undecided = walkAssets.filter {
             !keptIdentifiers.contains($0.localIdentifier)
                 && !replaceMarks.contains($0.localIdentifier)
@@ -1016,13 +1030,6 @@ public final class ShrinkersFlow: ObservableObject {
     }
 
     // MARK: - Staged copies
-
-    private func releaseStagedCopyForFocusMove(from id: String?) {
-        guard let id else { return }
-        // Items marked Replace keep their copy until commit.
-        if replaceMarks.contains(id) { return }
-        releaseStagedCopy(id)
-    }
 
     private func releaseStagedCopy(_ id: String, droppingMark: Bool = true) {
         if let directory = stagedDirectories[id] {

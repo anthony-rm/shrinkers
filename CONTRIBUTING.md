@@ -33,7 +33,7 @@ dist/Shrinkers.app/Contents/MacOS/Shrinkers --demo-compress
 dist/Shrinkers.app/Contents/MacOS/Shrinkers --demo-compare
 ```
 
-`--demo-onboarding`, `--demo-history`, `--demo-settings`, `--demo-disclosure`, `--demo-delete`, `--demo-live`, `--demo-compress`, `--demo-compare`, `--demo-keep` and `--demo-commit` make repeatable manual checks and screenshots possible. `--demo-snapshot=<dir>` renders the demo screens to PNGs without touching Photos.
+`--demo-onboarding`, `--demo-history`, `--demo-settings`, `--demo-disclosure`, `--demo-delete`, `--demo-live`, `--demo-compress`, `--demo-compare`, `--demo-keep`, `--demo-commit` and `--demo-side-by-side` make repeatable manual checks and screenshots possible. `--demo-snapshot=<dir>` renders the demo screens to PNGs without touching Photos.
 
 ## Pull requests
 

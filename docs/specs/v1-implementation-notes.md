@@ -41,14 +41,17 @@ The default flow is multi-step and fail-closed at every step.
 
 ### 2. Review — Compress, compare, decide
 
-This step was redesigned; see [`review-redesign.md`](review-redesign.md).
-`ReplacementPipeline.prepare` (stage) is unchanged and writes only to a
-staging folder. Around it, the flow is now: **Compress** stages the focused
-item (iCloud download progress, if any, then encode) and shows the
-side-by-side comparison; **Keep** records persistent keep memory with no
-encoding; **Replace** marks the staged copy; one commit runs `replace` for
-every marked item. Staged copies for items marked Replace are kept until the
-commit; undecided items release theirs when focus moves. The batch Preview
+This step was redesigned; see [`review-redesign.md`](review-redesign.md) and
+its amendments. `ReplacementPipeline.prepare` (stage) is unchanged and writes
+only to a staging folder. Around it, the flow is now: **Compress** stages the
+focused item (iCloud download progress, if any, then encode) and shows the
+comparison (movable centre bar by default, side by side if chosen in
+Settings); **Keep** records persistent keep memory with no encoding;
+**Replace** marks the staged copy; one commit runs `replace` for every marked
+item. A verified copy stays cached across focus moves — a mis-click never
+throws the encoding work away — until **Keep** discards it, a commit consumes
+it, or a preset/photo-format change, rescan or source switch invalidates
+every cached copy. The batch Preview
 screen, per-item "Preview Compressed", "Keep all / Replace all remaining",
 the auto-replace setting, the post-run summary screen and `PreparedRun.json`
 are gone.
@@ -591,15 +594,22 @@ everywhere.
 
 ## Comparison and comparison window (superseded)
 
-Comparison stays side by side — original left, compressed right — with
-synced zoom/pan (photos: pinch, ⌥/⌘-scroll, double-click, drag, 100%,
-Difference ×32) and synced playback (videos: play/pause, scrubber, time).
-The stage shows it once a verified copy exists; ⇧⌘F or the stage's expand
-button opens it in a separate comparison window (macOS 13 has no
-`dismissWindow`, so the window is an owned `NSWindow`) that mirrors Compress,
-Keep, Replace and previous/next and shares focus and closing with the main
-window. The old full-window preview overlay and the batch preview screen are
-gone.
+Two comparison layouts share one canvas and a `ComparisonStyle` setting in
+Compression Settings (saved with the other settings, default `.wipe`):
+**Moving bar** — original left, compressed right, with a draggable centre bar
+and round chevron handle to wipe between them — and **Side by side** — two
+equal panes, original left, compressed right. Both have synced zoom/pan
+(photos: pinch, ⌥/⌘-scroll, double-click, drag, 100%, Difference ×32) and
+synced playback (videos: play/pause, scrubber, time). Changing the style is
+purely presentational: it never discards cached copies or Replace marks.
+The stage shows the comparison once a verified copy exists; ⇧⌘F or the
+stage's expand button opens it in a separate comparison window (macOS 13 has
+no `dismissWindow`, so the window is an owned `NSWindow`) that mirrors
+Compress, Keep, Replace and previous/next and shares focus and closing with
+the main window. The old full-window preview overlay and the batch preview
+screen are gone. A compressed item keeps its cached copy across focus moves
+(`canCompressFocused` is false while a copy is cached); only Keep discards
+it. Two-finger trackpad swipes no longer move focus — arrows and clicks do.
 
 ## First-launch home
 
@@ -621,8 +631,9 @@ real actions. Covered visually in English and French live captures.
 short H.264 video) so the preview truly zooms and plays without Photos. Scene
 flags: `--demo-onboarding`, `--demo-history`,
 `--demo-settings`, `--demo-disclosure`, `--demo-delete`, `--demo-live`,
-`--demo-compress`, `--demo-compare`, `--demo-keep`, `--demo-commit`,
-`--demo-compare` (opens the comparison window), and `--demo-snapshot=<dir>`.
+`--demo-compress`, `--demo-compare` (opens the comparison window),
+`--demo-keep`, `--demo-commit`, `--demo-side-by-side` (comparison layout),
+and `--demo-snapshot=<dir>`.
 
 ## Photo downscaling to 12 MP (v1.1)
 

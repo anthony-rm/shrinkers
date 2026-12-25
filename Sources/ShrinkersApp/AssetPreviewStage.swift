@@ -144,7 +144,7 @@ struct AssetPreviewStage: View {
                     )
                     .transition(.opacity)
                 } else {
-                    SideBySideComparison(item: prepared, controller: comparison)
+                    ComparisonView(item: prepared, style: model.comparisonStyle, controller: comparison)
                         .transition(.opacity)
                 }
             } else if let videoAsset = state.videoAsset {

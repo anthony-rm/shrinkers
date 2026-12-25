@@ -33,6 +33,18 @@ struct CompressionSettingsView: View {
             }
             .help(localized("Format of the compressed photo copy."))
 
+            HStack(spacing: 12) {
+                Text("Comparison")
+                    .frame(width: 168, alignment: .leading)
+                Picker("Comparison", selection: $model.comparisonStyle) {
+                    Text(localized("Moving bar")).tag(ComparisonStyle.wipe)
+                    Text(localized("Side by side")).tag(ComparisonStyle.sideBySide)
+                }
+                .labelsHidden()
+                .frame(width: 180)
+                Spacer()
+            }
+
             Text("Video")
                 .font(.headline)
             HStack(spacing: 12) {

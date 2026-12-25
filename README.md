@@ -15,9 +15,9 @@ Part of [Lightfast](https://github.com/anthony-rm/lightfast) — [Keepers](https
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-blue)
 ![Swift 5.9](https://img.shields.io/badge/Swift-5.9-orange)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green)
-![Tests: 219](https://img.shields.io/badge/tests-219%20passing-brightgreen)
+![Tests: 220](https://img.shields.io/badge/tests-220%20passing-brightgreen)
 
-<img src="docs/assets/shrinkers-report.png" width="860" alt="Shrinkers review workspace: savings and kind cards, largest items list, and the focused stage comparing original and compressed copy side by side">
+<img src="docs/assets/shrinkers-report.png" width="860" alt="Shrinkers review workspace: savings and kind cards, largest items list, and the focused stage comparing original and compressed copy with a movable centre bar">
 
 Status: early alpha, app version 0.2.0 — the v1 scope is feature-complete.
 Also included: macOS 27 capability warnings, native PhotoKit captions/keywords
@@ -56,7 +56,7 @@ replace the oversized originals — only after you've seen the result.
 
 ## A look inside
 
-<img src="docs/assets/shrinkers-compare.png" width="860" alt="Comparison window: original on the left, compressed copy on the right, verified facts and real saving below">
+<img src="docs/assets/shrinkers-compare.png" width="860" alt="Comparison window: original on the left, compressed copy on the right behind a movable centre bar, verified facts and real saving below">
 
 <img src="docs/assets/shrinkers-history.png" width="860" alt="History sheet: space freed, replaced and kept items, undo available while backups are kept">
 
@@ -99,36 +99,39 @@ replace the oversized originals — only after you've seen the result.
 - **Compress, compare, decide.** **Compress** (C) encodes a verified copy
   into staging — the library is untouched — showing iCloud download (if any)
   and encode progress, then turns the stage into a before/after comparison:
-  original on the left, compressed result on the right, with synced zoom/pan
-  (pinch, scroll, double-click, a 100% button, and a **Difference** toggle
-  for photos that amplifies pixel changes ×32 on black) or synced playback
-  with a play button and scrubber for videos; the verified facts and real
-  saving sit underneath. **Keep** (K) needs no encoding; it is remembered
-  per asset across scans, sessions and presets, so future scans skip the
-  item. Kept items stay out of the list unless **Show kept** is on, where
-  they show as Kept with an un-keep action (nothing to discard — it was
-  never encoded); explicit Keeps are logged in History immediately.
-  **Replace** (R) marks the verified copy; it does not touch the library
-  yet. Deciding advances to the next undecided item.
-- **Commit as a checkpoint.** Items marked Replace keep their staged copy
-  until commit, so revisiting shows the comparison instantly; undecided
-  items release theirs when focus moves and re-encode on return. The
-  bottom-bar button reads **Replace N originals · free X** and is available
-  at any time; undecided items are untouched. If any marked item has edits,
-  one disclosure sheet lists them before the run (replacing removes the
-  unedited original and Photos' revert). The run uses the fail-closed
-  per-item replacement on the progress screen with **Stop after current
-  item**; after it, a short notice says **Replaced N originals · freed X**,
-  the list updates in place, focus moves to the next undecided item, and
-  reviewing continues — mark more and commit again. Changing the preset or
-  photo format discards staged copies and clears Replace marks; Keep marks
-  survive.
+  original on the left, compressed result on the right, with a draggable
+  centre bar that wipes between them by default (Settings can switch the
+  **Comparison** layout to **Side by side**, two equal panes), synced
+  zoom/pan (pinch, scroll, double-click, a 100% button, and a **Difference**
+  toggle for photos that amplifies pixel changes ×32 on black) or synced
+  playback with a play button and scrubber for videos; the verified facts and
+  real saving sit underneath. A compressed copy stays cached when focus
+  moves, so a mis-click never throws the encoding work away: revisiting the
+  item shows its comparison instantly. **Keep** (K) needs no encoding and
+  discards any cached copy; it is remembered per asset across scans, sessions
+  and presets, so future scans skip the item. Kept items stay out of the list
+  unless **Show kept** is on, where they show as Kept with an un-keep action;
+  explicit Keeps are logged in History immediately. **Replace** (R) marks the
+  verified copy; it does not touch the library yet. Deciding advances to the
+  next undecided item.
+- **Commit as a checkpoint.** Cached copies wait until a commit or a Keep.
+  The bottom-bar button reads **Replace N originals · free X** and is
+  available at any time; undecided items are untouched. If any marked item
+  has edits, one disclosure sheet lists them before the run (replacing
+  removes the unedited original and Photos' revert). The run uses the
+  fail-closed per-item replacement on the progress screen with **Stop after
+  current item**; after it, a short notice says **Replaced N originals ·
+  freed X**, the list updates in place, focus moves to the next undecided
+  item, and reviewing continues — mark more and commit again. Changing the
+  preset or photo format discards cached copies and clears Replace marks;
+  Keep marks survive.
 - **Compare in its own window.** ⇧⌘F or the expand button on the comparison
-  opens a separate comparison window with the same side-by-side view and
-  mirrored controls (Compress, Keep, Replace, previous/next); put it in its
-  own full-screen space if you like. It shares state with the main window:
-  navigating there moves focus in the main window, closing the main window
-  closes it, and closing it returns to the main window on the same item.
+  opens a separate comparison window with the same comparison in the chosen
+  layout and mirrored controls (Compress, Keep, Replace, previous/next); put
+  it in its own full-screen space if you like. It shares state with the main
+  window: navigating there moves focus in the main window, closing the main
+  window closes it, and closing it returns to the main window on the same
+  item.
 - **Live Photos, on your terms.** Focus an unedited Live Photo and choose
   **Convert to Still** (drops motion; becomes a regular photo) or **Compress
   Live Photo** (re-encodes both the still and motion so it stays a Live
@@ -180,7 +183,8 @@ replace the oversized originals — only after you've seen the result.
   its metadata and albums, the compressed copy is removed.
 - **Power-user compression controls.** Compression Settings… (⌘,) offers
   overrides on top of the preset: photo output format (HEIC, JPEG or original
-  format), video codec HEVC or H.264, custom bits per
+  format), the comparison layout (**Moving bar** by default, or **Side by
+  side**), video codec HEVC or H.264, custom bits per
   pixel per frame, keyframe interval, audio bitrate and photo quality.
   **Downscale 4K to 1080p** and
   **Downscale photos to 12 MP** are explicit opt-ins for Smallest files only;
@@ -263,7 +267,7 @@ dist/Shrinkers.app/Contents/MacOS/Shrinkers --demo-compress
 dist/Shrinkers.app/Contents/MacOS/Shrinkers --demo-compare
 ```
 
-`--demo` runs a generated in-memory library; `--demo-onboarding`, `--demo-history`, `--demo-settings`, `--demo-disclosure`, `--demo-delete`, `--demo-live`, `--demo-compress`, `--demo-compare`, `--demo-keep` and `--demo-commit` cover the other screens and states, and `--demo-snapshot=<dir>` renders them to PNGs without a display.
+`--demo` runs a generated in-memory library; `--demo-onboarding`, `--demo-history`, `--demo-settings`, `--demo-disclosure`, `--demo-delete`, `--demo-live`, `--demo-compress`, `--demo-compare`, `--demo-keep`, `--demo-commit` and `--demo-side-by-side` (comparison layout) cover the other screens and states, and `--demo-snapshot=<dir>` renders them to PNGs without a display.
 
 ## Build, test, verify
 
@@ -273,7 +277,7 @@ dist/Shrinkers.app/Contents/MacOS/Shrinkers --demo-compare
 ./scripts/build_swift_app.sh --launch   # build + smoke-launch
 ```
 
-The test suite runs with Swift Testing on the Command Line Tools (219 tests, 41 suites) and covers scan reports and savings estimates, presets and encoding overrides, selection rules, scan cache and progress, the fail-closed replacement pipeline, metadata verification, verification rules, video trimming, Live Photo flows, the review stage and focus, commit checkpoints, undo, deletion, the encode pipeline, photo and video downscaling, machine capability gating, folder sources, and the read-only Photos database facts and metadata. CI runs the same verify script and builds the app on the `xcode-27` runner.
+The test suite runs with Swift Testing on the Command Line Tools (220 tests, 41 suites) and covers scan reports and savings estimates, presets and encoding overrides, selection rules, scan cache and progress, the fail-closed replacement pipeline, metadata verification, verification rules, video trimming, Live Photo flows, the review stage and focus, commit checkpoints, undo, deletion, the encode pipeline, photo and video downscaling, machine capability gating, folder sources, and the read-only Photos database facts and metadata. CI runs the same verify script and builds the app on the `xcode-27` runner.
 
 Releases follow [docs/RELEASING.md](docs/RELEASING.md): bump both version strings in `scripts/build_swift_app.sh`, add notes under `docs/releases/`, then run `./scripts/release.sh X.Y.Z` (or `--dry-run` to preview). It tags, publishes the GitHub release, and updates the Lightfast Homebrew tap.
 
@@ -284,7 +288,7 @@ Four SwiftPM targets with boundaries enforced by `scripts/verify_swift.sh`:
 - **`Sources/ShrinkersCore`** — pure Foundation. `AssetSnapshot`, `ScanReport`, `SavingsEstimator`, `Preset`, `SelectionRules`, `ScanCache`, `ReplacementPipeline` (stage → commit → replace, undo backups, history), `ReviewSession` (persistent Keep memory), `VerificationRules`, `MetadataVerification`, Live Photo plans, `VideoDownscale`, `PhotoDownscale`, `MachineCapabilities`, and `ShrinkersFlow` — the entire UI state machine as one testable `ObservableObject`. Every rule is unit-tested without a photo library.
 - **`Sources/ShrinkersPhotoKit`** — the only code that imports Photos: the library adapter, original exporter (with download progress), replacement service (import copy, metadata read-back, iCloud sync gate), read-only Photos database facts and metadata, and the preview media loader.
 - **`Sources/ShrinkersEncode`** — AVFoundation + ImageIO: media probe, video and photo transcoders, Live Photo encoder, folder source.
-- **`Sources/ShrinkersApp`** — the SwiftUI shell: review workspace with the focused stage, side-by-side comparison and its separate window, history, settings, edited-item disclosure, onboarding, keyboard bridge, localized resources, and the `--demo` library.
+- **`Sources/ShrinkersApp`** — the SwiftUI shell: review workspace with the focused stage, before/after comparison (moving bar or side by side) and its separate window, history, settings, edited-item disclosure, onboarding, keyboard bridge, localized resources, and the `--demo` library.
 
 Data lives in `~/Library/Application Support/Shrinkers/` (history, review session keep marks, backups). Nothing is uploaded anywhere.
 

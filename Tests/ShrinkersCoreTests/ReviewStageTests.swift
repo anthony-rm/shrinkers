@@ -28,7 +28,8 @@ import Testing
     private func makeHarness(
         assets: [AssetSnapshot],
         spy: ReplacementSpy? = nil,
-        sessionStore: ReviewSessionStore? = nil
+        sessionStore: ReviewSessionStore? = nil,
+        settingsStore: CompressionSettingsStore? = nil
     ) -> Harness {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("shrinkers-review-\(UUID().uuidString)", isDirectory: true)
@@ -41,7 +42,8 @@ import Testing
             access: GrantedAccess(),
             loader: FixedLoader(assets),
             services: services,
-            sessionStore: sessionStore
+            sessionStore: sessionStore,
+            settingsStore: settingsStore
         )
         return Harness(flow: flow, spy: spy, root: root, history: history, stagingRoot: stagingRoot)
     }
@@ -177,7 +179,7 @@ import Testing
         #expect(store.load()?.keptIdentifiers == [])
     }
 
-    @Test func focusMoveReleasesUndecidedCopiesButKeepsReplaceMarkedOnes() async throws {
+    @Test func stagedCopiesStayCachedAcrossFocusMovesUntilKeep() async throws {
         let harness = makeHarness(assets: [video("v1"), photo("p1")])
         defer { try? FileManager.default.removeItem(at: harness.root) }
         let flow = harness.flow
@@ -186,30 +188,80 @@ import Testing
         let first = try #require(flow.focusedPreview)
         #expect(stagedNames(harness.stagingRoot).count == 1)
 
+        // Moving focus away does not throw the encoded copy away.
         flow.focus(on: photo("p1"))
         #expect(flow.focusedPreview == nil)
-        #expect(!FileManager.default.fileExists(atPath: first.stagingDirectory.path))
-        #expect(stagedNames(harness.stagingRoot).isEmpty)
-        #expect(harness.spy.createdContexts.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: first.copyURL.path))
+        #expect(flow.canCompressFocused)
 
         await flow.compressFocused()
         let second = try #require(flow.focusedPreview)
         #expect(second.asset.localIdentifier == "p1")
+        #expect(stagedNames(harness.stagingRoot).count == 2)
+        #expect(harness.spy.createdContexts.isEmpty)
 
+        // Revisiting an undecided item shows its cached comparison instantly.
         flow.focus(on: video("v1"))
-        #expect(flow.focusedPreview == nil, "revisiting an undecided item re-encodes")
-        #expect(stagedNames(harness.stagingRoot).isEmpty)
+        #expect(flow.focusedPreview?.asset.localIdentifier == "v1")
+        #expect(flow.focusedPreview?.copyBytes == first.copyBytes)
+        #expect(harness.spy.compressCallCount == 2)
+        #expect(!flow.canCompressFocused, "a cached copy needs no re-encode")
 
+        // Pressing Compress again leaves the cached item alone.
+        await flow.compressFocused()
+        #expect(harness.spy.compressCallCount == 2)
+        #expect(flow.focusedPreview != nil)
+
+        // Keep is the decision that discards the cached copy; the next item's
+        // cache is still there.
+        flow.keepFocused()
+        #expect(!FileManager.default.fileExists(atPath: first.copyURL.path))
+        #expect(stagedNames(harness.stagingRoot).count == 1)
+        #expect(flow.focusedAsset?.localIdentifier == "p1")
+        #expect(flow.focusedPreview?.asset.localIdentifier == "p1")
+
+        flow.keepFocused()
+        #expect(stagedNames(harness.stagingRoot).isEmpty)
+        #expect(flow.focusedPreview == nil)
+
+        // An un-kept item comes back without a copy and encodes on demand.
+        flow.unkeep(video("v1"))
+        #expect(flow.focusedAsset?.localIdentifier == "v1")
+        #expect(flow.focusedPreview == nil)
+        #expect(flow.canCompressFocused)
         await flow.compressFocused()
         #expect(flow.focusedPreview != nil)
-        flow.markFocusedForReplacement()
-        #expect(flow.focusedAsset?.localIdentifier == "p1")
-        let compressions = harness.spy.compressCallCount
+        #expect(harness.spy.compressCallCount == 3)
+    }
 
+    @Test func comparisonStyleIsPresentationalAndPersists() async throws {
+        let suite = "shrinkers-comparison-style-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = CompressionSettingsStore(defaults: defaults)
+        let harness = makeHarness(assets: [video("v1"), photo("p1")], settingsStore: store)
+        defer { try? FileManager.default.removeItem(at: harness.root) }
+        let flow = harness.flow
+        #expect(flow.comparisonStyle == .wipe)
+        await flow.requestAccessThenScan()
+        await flow.compressFocused()
+        flow.markFocusedForReplacement()
         flow.focus(on: video("v1"))
-        #expect(flow.focusedPreview?.asset.localIdentifier == "v1",
-                "an item marked Replace keeps its staged copy until commit")
-        #expect(harness.spy.compressCallCount == compressions, "revisiting it does not re-encode")
+
+        flow.comparisonStyle = .sideBySide
+
+        #expect(flow.comparisonStyle == .sideBySide)
+        #expect(flow.focusedPreview?.asset.localIdentifier == "v1", "changing the style keeps staged copies")
+        #expect(flow.isReplaceMarked(video("v1")), "changing the style keeps Replace marks")
+        #expect(harness.spy.createdContexts.isEmpty)
+        #expect(store.load().comparisonStyle == .sideBySide)
+
+        let second = makeHarness(assets: [video("v1"), photo("p1")], settingsStore: store)
+        defer { try? FileManager.default.removeItem(at: second.root) }
+        #expect(second.flow.comparisonStyle == .sideBySide)
+
+        second.flow.resetCompressionSettings()
+        #expect(second.flow.comparisonStyle == .sideBySide, "reset only touches compression settings")
     }
 
     @Test func presetChangeDiscardsStagedCopiesAndReplaceMarksButKeepsSurvive() async throws {

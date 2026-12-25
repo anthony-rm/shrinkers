@@ -123,3 +123,22 @@ Starting points only — names describe the current tree, not a mandated shape.
   `ReviewSession.swift`, `HistoryLog.swift` — decisions queue, staged-copy
   retention rule, checkpoint commit, persistent keep marks, preset-change
   invalidation.
+
+## Amendments (post-implementation)
+
+- **Comparison style is a setting.** The stage comparison defaults to the
+  movable centre bar (original left of the bar, compressed right); side by
+  side (two equal panes) is opt-in through Compression Settings
+  (`ComparisonStyle` in `CompressionSettings`). Changing it is purely
+  presentational: it never discards cached copies or Replace marks.
+- **Staged copies are cached until Keep.** A verified compressed copy stays
+  in staging across focus moves for every compressed item, not only items
+  marked Replace, so a mis-click never throws encoding work away. Keep
+  discards the copy, a commit consumes it, and preset/photo-format changes,
+  rescans and source switches invalidate every cached copy.
+  `canCompressFocused` is false while a copy is cached (pressing Compress
+  again does nothing); variant changes (trim, Live Photo action) re-encode
+  through the internal encode path.
+- **No two-finger swipe navigation.** Trackpad horizontal swipes over the
+  window no longer move focus; arrows, clicks and the comparison window's
+  buttons do.
