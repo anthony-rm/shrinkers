@@ -275,6 +275,7 @@ struct KindCard: View {
 struct ReviewColumn: View {
     @ObservedObject var model: ShrinkersFlow
     let report: ScanReport
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let assets = model.listedAssets
@@ -297,30 +298,36 @@ struct ReviewColumn: View {
                     .padding(.vertical, 8)
                 Spacer(minLength: 0)
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 1) {
-                        ForEach(Array(assets.enumerated()), id: \.element.id) { index, asset in
-                            ItemRow(
-                                asset: asset,
-                                preset: model.preset,
-                                overrides: model.encodingOverrides,
-                                isFocused: model.focusedAsset?.localIdentifier == asset.localIdentifier,
-                                isKept: model.isKept(asset),
-                                isReplaceMarked: model.isReplaceMarked(asset),
-                                failureReason: model.failureReason(for: asset),
-                                isFolder: model.sourceIsFolder,
-                                isDemo: DemoMode.isActive,
-                                onFocus: { model.focus(on: asset) },
-                                onUnkeep: { model.unkeep(asset) },
-                                onDelete: { model.requestDeletion(of: asset) }
-                            )
-                            if index < assets.count - 1 {
-                                Divider()
-                                    .padding(.leading, 58)
-                                    .padding(.trailing, 6)
-                                    .opacity(0.55)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(spacing: 1) {
+                            ForEach(Array(assets.enumerated()), id: \.element.id) { index, asset in
+                                ItemRow(
+                                    asset: asset,
+                                    preset: model.preset,
+                                    overrides: model.encodingOverrides,
+                                    isFocused: model.focusedAsset?.localIdentifier == asset.localIdentifier,
+                                    isKept: model.isKept(asset),
+                                    isReplaceMarked: model.isReplaceMarked(asset),
+                                    failureReason: model.failureReason(for: asset),
+                                    isFolder: model.sourceIsFolder,
+                                    isDemo: DemoMode.isActive,
+                                    onFocus: { model.focus(on: asset) },
+                                    onUnkeep: { model.unkeep(asset) },
+                                    onDelete: { model.requestDeletion(of: asset) }
+                                )
+                                if index < assets.count - 1 {
+                                    Divider()
+                                        .padding(.leading, 58)
+                                        .padding(.trailing, 6)
+                                        .opacity(0.55)
+                                }
                             }
                         }
+                    }
+                    .onAppear { scrollToFocused(proxy, animated: false) }
+                    .onChange(of: model.focusedIdentifier) { _ in
+                        scrollToFocused(proxy, animated: true)
                     }
                 }
                 .frame(maxHeight: .infinity)
@@ -329,6 +336,19 @@ struct ReviewColumn: View {
         .padding(12)
         .frame(maxHeight: .infinity, alignment: .top)
         .nativeGlassCard(cornerRadius: 14)
+    }
+
+    /// Keyboard navigation moves focus in the flow; the list follows so the
+    /// focused row stays in view.
+    private func scrollToFocused(_ proxy: ScrollViewProxy, animated: Bool) {
+        guard let id = model.focusedIdentifier else { return }
+        if animated {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
+                proxy.scrollTo(id, anchor: .center)
+            }
+        } else {
+            proxy.scrollTo(id, anchor: .center)
+        }
     }
 
     private var emptyLine: String {
