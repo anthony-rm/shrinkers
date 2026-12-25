@@ -15,9 +15,10 @@ enum GlassCorners {
 }
 
 extension View {
-    /// Primary action: glass prominent on macOS 26+, bordered prominent before.
-    func nativeProminentButton() -> some View {
-        modifier(NativeProminentButtonModifier())
+    /// Primary action: tinted glass on macOS 26.1+, glass prominent on 26.0,
+    /// bordered prominent before.
+    func nativeProminentButton(tint: Color? = nil) -> some View {
+        modifier(NativeProminentButtonModifier(tint: tint))
     }
 
     /// Secondary action: glass on macOS 26+, bordered before.
@@ -106,21 +107,27 @@ private struct NativeActionButtonShapeModifier: ViewModifier {
 }
 
 private struct NativeProminentButtonModifier: ViewModifier {
+    let tint: Color?
+
     @ViewBuilder
     func body(content: Content) -> some View {
         #if canImport(SwiftUI, _version: 7.0)
-        if #available(macOS 26.0, *) {
+        if #available(macOS 26.1, *) {
+            // `.glassProminent` drops the capsule border shape in this window;
+            // the tinted glass style keeps it.
+            content.buttonStyle(.glass(.regular.tint(tint ?? .accentColor))).buttonBorderShape(.capsule)
+        } else if #available(macOS 26.0, *) {
             content.buttonStyle(.glassProminent).buttonBorderShape(.capsule)
         } else if #available(macOS 14.0, *) {
-            content.buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius: 12))
+            content.buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius: 12)).tint(tint)
         } else {
-            content.buttonStyle(.borderedProminent)
+            content.buttonStyle(.borderedProminent).tint(tint)
         }
         #else
         if #available(macOS 14.0, *) {
-            content.buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius: 12))
+            content.buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius: 12)).tint(tint)
         } else {
-            content.buttonStyle(.borderedProminent)
+            content.buttonStyle(.borderedProminent).tint(tint)
         }
         #endif
     }

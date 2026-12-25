@@ -149,10 +149,9 @@ struct OnboardingView: View {
                     Text(localized("Scan my library"))
                         .frame(minWidth: 300)
                 }
-                .nativeProminentButton()
+                .nativeProminentButton(tint: Self.brand)
                 .controlSize(.large)
                 .nativeActionButtonShape()
-                .tint(Self.brand)
                 if !DemoMode.isActive || DemoMode.onboardingOnly {
                     Button {
                         chooseFolder()
@@ -214,9 +213,8 @@ struct OnboardingView: View {
                 Text(localized("Open System Settings"))
                     .frame(minWidth: 300)
             }
-            .nativeProminentButton()
+            .nativeProminentButton(tint: Self.brand)
             .controlSize(.large)
-            .tint(Self.brand)
         }
         .frame(maxWidth: 520)
     }

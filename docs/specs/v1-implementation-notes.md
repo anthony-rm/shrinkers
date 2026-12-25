@@ -451,13 +451,20 @@ uses macOS 26+ SDK styles with the macOS 13–15 bordered/material fallbacks:
   floats its Stop button bottom-trailing. Bottom bars are attached with
   `.safeAreaInset` and use a transparent window background, not `.bar` +
   `Divider()`.
-- **Buttons**: `.nativeProminentButton()` → `.glassProminent` (macOS 26+) /
-  `.borderedProminent`; `.nativeButton()` → `.glass` / `.bordered`;
-  `.nativeIconButton()` → `.glass` circle / bordered circle from 14+.
+- **Buttons**: `.nativeProminentButton()` (optional `tint` for brand CTAs) →
+  tinted glass `.glass(.regular.tint(…))` on macOS 26.1+ / `.glassProminent` on
+  26.0 / `.borderedProminent` before; `.nativeButton()` → `.glass` /
+  `.bordered`; `.nativeIconButton()` → `.glass` circle / bordered circle from
+  14+.
   On macOS 26+ glass buttons are capsules (`buttonBorderShape(.capsule)`) so
   they match the glass pills and bars; the bordered fallback keeps the
   12-point rounded rectangle on 14+ (onboarding's `.nativeActionButtonShape()`
-  follows the same rule). The glass code sits behind
+  follows the same rule). `.glassProminent` drops the capsule border shape for
+  plain buttons in the report window (it renders a small-radius rounded
+  rectangle next to capsule glass buttons), so prominent buttons use the
+  tinted `GlassButtonStyle` instead; their tint must go through the `tint`
+  parameter because the Glass value wins over `.tint()` on the Button. The
+  glass code sits behind
   `#if canImport(SwiftUI, _version: 7.0)` — never `#if swift(>=6.2)`, because
   `swift()` tests the language mode and the package builds in Swift 5 mode,
   which silently disabled every Liquid Glass branch. Main action buttons use
