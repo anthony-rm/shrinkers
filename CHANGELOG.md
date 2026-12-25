@@ -32,6 +32,10 @@ Notable changes to Shrinkers, newest first. Versions are SemVer; every release a
 - "Replace without preview" and "Parallel compressions" settings, and `PreparedRun.json`.
 - Two-finger trackpad swipe navigation between items (arrows and clicks still move focus).
 
+### Fixed
+
+- Onboarding no longer looks preselected at launch: the screen waits for the access answer before painting its buttons, so under Full Keyboard Access the first button no longer takes the window's initial focus (a blue ring that then faded out with the departing onboarding on a returning launch).
+
 ## [0.2.0] - 2026-12-23
 
 ### Added

@@ -105,9 +105,11 @@ private func photo(_ id: String, size: Int64) -> AssetSnapshot {
     @Test func resumeScansWhenAlreadyGrantedAndStaysQuietAfterFailure() async {
         let loader = FakeLoader(assets: [photo("p", size: 12_000_000)])
         let flow = ShrinkersFlow(access: FakeAccess(status: .granted), loader: loader)
+        #expect(!flow.hasResolvedAccess, "onboarding paints no buttons before the check")
 
         await flow.resumeIfPossible()
         #expect(flow.phase == .report)
+        #expect(flow.hasResolvedAccess)
         #expect(loader.loadCount == 1)
 
         let failing = FakeLoader(error: FakeError())
@@ -126,6 +128,7 @@ private func photo(_ id: String, size: Int64) -> AssetSnapshot {
         await flow.resumeIfPossible()
 
         #expect(flow.phase == .onboarding)
+        #expect(flow.hasResolvedAccess)
         #expect(loader.loadCount == 0)
     }
 

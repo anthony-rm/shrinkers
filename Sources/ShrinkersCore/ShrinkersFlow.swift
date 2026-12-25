@@ -67,6 +67,12 @@ public final class ShrinkersFlow: ObservableObject {
 
     @Published public private(set) var phase: Phase = .onboarding
     @Published public private(set) var authorization: LibraryAccessStatus = .notDetermined
+    /// True once the access check has produced an answer. The onboarding
+    /// waits for it before painting its buttons: a returning launch resolves
+    /// to "granted" and leaves the screen a frame later, and painting the
+    /// buttons first let Full Keyboard Access put the focus ring on the
+    /// first one, which then faded out with the departing onboarding.
+    @Published public private(set) var hasResolvedAccess = false
     @Published public private(set) var report: ScanReport?
     @Published public private(set) var scanLabel: String = ""
     @Published public private(set) var scanProgress: ScanProgress?
@@ -255,6 +261,7 @@ public final class ShrinkersFlow: ObservableObject {
             status = await access.requestAccess()
         }
         authorization = status
+        hasResolvedAccess = true
         guard status == .granted else { return }
         await performScan()
     }
@@ -264,6 +271,7 @@ public final class ShrinkersFlow: ObservableObject {
     public func resumeIfPossible() async {
         let status = await access.currentStatus()
         authorization = status
+        hasResolvedAccess = true
         guard status == .granted, phase == .onboarding, scanFailureMessage == nil else { return }
         await performScan()
     }
@@ -296,6 +304,7 @@ public final class ShrinkersFlow: ObservableObject {
         undoMessage = nil
         let status = await access.currentStatus()
         authorization = status
+        hasResolvedAccess = true
         guard status == .granted else {
             phase = .onboarding
             return

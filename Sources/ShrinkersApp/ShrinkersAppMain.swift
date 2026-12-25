@@ -117,16 +117,23 @@ struct OnboardingView: View {
     var body: some View {
         ZStack {
             OnboardingBackdrop()
-            VStack(spacing: 0) {
-                Spacer(minLength: 24)
-                if model.authorization == .denied {
-                    deniedContent
-                } else {
-                    welcomeContent
+            // Wait for the access answer before painting controls: a
+            // returning launch leaves this screen a beat later, and buttons
+            // painted first took the window's initial keyboard focus under
+            // Full Keyboard Access — a ring that read as "selected" and then
+            // faded out with the departing onboarding.
+            if model.hasResolvedAccess {
+                VStack(spacing: 0) {
+                    Spacer(minLength: 24)
+                    if model.authorization == .denied {
+                        deniedContent
+                    } else {
+                        welcomeContent
+                    }
+                    Spacer(minLength: 24)
                 }
-                Spacer(minLength: 24)
+                .padding(40)
             }
-            .padding(40)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task { await model.resumeIfPossible() }
