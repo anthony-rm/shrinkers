@@ -50,8 +50,10 @@ Settings); **Keep** records persistent keep memory with no encoding;
 **Replace** marks the staged copy; one commit runs `replace` for every marked
 item. A verified copy stays cached across focus moves — a mis-click never
 throws the encoding work away — until **Keep** discards it, a commit consumes
-it, or a preset/photo-format change, rescan or source switch invalidates
-every cached copy. The batch Preview
+it, or a rescan/source switch invalidates every cached copy. Changing the
+preset, photo format or overrides leaves cached copies, Replace marks and
+Keep marks in place; a cached copy from older settings becomes stale and
+Compress re-encodes it with the current settings. The batch Preview
 screen, per-item "Preview Compressed", "Keep all / Replace all remaining",
 the auto-replace setting, the post-run summary screen and `PreparedRun.json`
 are gone.
@@ -224,7 +226,8 @@ when the downscale is active.
   "Reset to Presets" clears it and the report shows the Custom badge).
 - Photo output format: HEIC (default), JPEG or original format — `photoFormat` in
   `CompressionSettings`, editable in Compression Settings; changing it mid-review
-  discards staged copies and Replace marks.
+  keeps cached copies, Replace marks and Keep marks, and marks cached copies
+  stale so Compress can re-encode them.
 
 The report shows a quiet "Custom" badge whenever overrides differ from the
 preset defaults. "Reset to Presets" restores defaults and clears the toggle.

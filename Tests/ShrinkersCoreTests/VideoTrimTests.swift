@@ -226,11 +226,14 @@ import Testing
         #expect(flow.focusedPreview?.trimRange == TrimRange(start: 1, duration: 5))
         #expect(spy.compressTrimRanges.count == 2)
 
-        // A preset change discards the staged copy and the variant.
+        // A preset change keeps the staged copy and the variant; the copy is
+        // now stale, so Compress can re-encode it with the new settings.
         flow.preset = .balanced
-        #expect(flow.focusedPreview == nil)
-        #expect(flow.variants.isEmpty)
+        #expect(flow.focusedPreview?.trimRange == TrimRange(start: 1, duration: 5))
+        #expect(flow.variants["vid-1"]?.trimRange == TrimRange(start: 1, duration: 5))
         #expect(flow.canTrimFocusedAsset)
+        #expect(flow.canCompressFocused)
+        #expect(spy.compressTrimRanges.count == 2)
     }
 
     @Test func trimIsOnlyOfferedForRegularVideos() async throws {

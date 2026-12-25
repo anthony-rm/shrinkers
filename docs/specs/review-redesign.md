@@ -134,11 +134,14 @@ Starting points only — names describe the current tree, not a mandated shape.
 - **Staged copies are cached until Keep.** A verified compressed copy stays
   in staging across focus moves for every compressed item, not only items
   marked Replace, so a mis-click never throws encoding work away. Keep
-  discards the copy, a commit consumes it, and preset/photo-format changes,
-  rescans and source switches invalidate every cached copy.
-  `canCompressFocused` is false while a copy is cached (pressing Compress
-  again does nothing); variant changes (trim, Live Photo action) re-encode
-  through the internal encode path.
+  discards the copy, a commit consumes it, and rescans and source switches
+  invalidate every cached copy. Changing the preset, photo format or
+  compression overrides keeps cached copies, Replace marks and Keep marks;
+  each cached copy remembers the settings generation it was encoded under
+  and, once that differs from the current one, `canCompressFocused` is true
+  again so Compress re-encodes it with the new settings (a copy encoded under
+  the current settings still needs no encoding). Variant changes (trim, Live
+  Photo action) re-encode through the internal encode path.
 - **No two-finger swipe navigation.** Trackpad horizontal swipes over the
   window no longer move focus; arrows, clicks and the full-screen view's
   buttons do.

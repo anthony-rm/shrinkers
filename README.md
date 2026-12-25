@@ -123,8 +123,9 @@ replace the oversized originals — only after you've seen the result.
   current item**; after it, a short notice says **Replaced N originals ·
   freed X**, the list updates in place, focus moves to the next undecided
   item, and reviewing continues — mark more and commit again. Changing the
-  preset or photo format discards cached copies and clears Replace marks;
-  Keep marks survive.
+  preset, photo format or compression overrides leaves the review intact:
+  cached copies, Replace marks and Keep marks all survive, and a cached copy
+  encoded under older settings can be re-encoded by pressing Compress on it.
 - **Full screen.** ⇧⌘F or the expand button on the comparison puts the main
   window into real macOS full screen with the comparison edge to edge and the
   review controls floating over it (Compress, Keep, Replace, previous/next,

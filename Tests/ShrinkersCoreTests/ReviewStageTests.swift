@@ -264,7 +264,7 @@ import Testing
         #expect(second.flow.comparisonStyle == .sideBySide, "reset only touches compression settings")
     }
 
-    @Test func presetChangeDiscardsStagedCopiesAndReplaceMarksButKeepsSurvive() async throws {
+    @Test func parameterChangesKeepCachedCopiesAndReplaceMarks() async throws {
         let harness = makeHarness(assets: [video("v1"), photo("p1")])
         defer { try? FileManager.default.removeItem(at: harness.root) }
         let flow = harness.flow
@@ -278,18 +278,28 @@ import Testing
 
         flow.preset = .max
 
-        #expect(flow.focusedPreview == nil)
-        #expect(flow.replaceMarks.isEmpty)
+        #expect(flow.replaceMarks == ["v1"], "Replace marks survive a parameter change")
+        #expect(flow.keptIdentifiers.contains("p1"), "Keep marks survive a parameter change")
         #expect(flow.variants.isEmpty)
-        #expect(!FileManager.default.fileExists(atPath: prepared.stagingDirectory.path))
-        #expect(stagedNames(harness.stagingRoot).isEmpty)
-        #expect(flow.keptIdentifiers.contains("p1"), "Keep marks survive a preset change")
+        #expect(FileManager.default.fileExists(atPath: prepared.copyURL.path))
+        #expect(stagedNames(harness.stagingRoot).count == 1)
         #expect(harness.spy.createdContexts.isEmpty)
 
-        // The same invalidation applies to the photo output format.
+        flow.focus(on: video("v1"))
+        #expect(flow.focusedPreview?.asset.localIdentifier == "v1",
+                "the cached comparison still shows after the parameter change")
+        #expect(flow.canCompressFocused, "a copy from the old parameters can be re-encoded")
+
+        await flow.compressFocused()
+        #expect(harness.spy.compressCallCount == 2)
+        #expect(flow.focusedPreview != nil)
+        #expect(!flow.canCompressFocused, "the fresh copy matches the current parameters")
+        #expect(flow.replaceMarks.isEmpty, "re-encoding puts the item back under review")
+        #expect(stagedNames(harness.stagingRoot).count == 1)
+
         flow.photoFormat = .jpeg
-        #expect(flow.keptIdentifiers.contains("p1"))
-        #expect(flow.replaceMarks.isEmpty)
+        #expect(flow.focusedPreview != nil, "a format change keeps the cached copy")
+        #expect(flow.canCompressFocused)
     }
 
     @Test func editedMarkedItemsStopForOneDisclosureBeforeTheCommit() async throws {

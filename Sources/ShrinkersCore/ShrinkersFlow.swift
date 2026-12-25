@@ -154,11 +154,15 @@ public final class ShrinkersFlow: ObservableObject {
     private var compressionGeneration = 0
     private var activeEncodeDirectory: URL?
     /// Verified copies for items under review, keyed by asset. A compressed
-    /// copy stays cached across focus moves so a mis-click never throws away
-    /// encoding work; Keep discards it, a commit consumes it, and setting,
-    /// scan or source changes invalidate every cached copy.
+    /// copy stays cached across focus moves and parameter changes so a
+    /// mis-click never throws away encoding work; Keep discards it, a commit
+    /// consumes it, and scan or source changes invalidate every cached copy.
     private var stagedItems: [String: PreparedItem] = [:]
     private var stagedDirectories: [String: URL] = [:]
+    /// Settings generation each cached copy was encoded under; a copy from
+    /// an older generation is stale and Compress re-encodes it.
+    private var settingsGeneration = 0
+    private var stagedGeneration: [String: Int] = [:]
 
     public init(
         access: LibraryAccess,
@@ -205,17 +209,11 @@ public final class ShrinkersFlow: ObservableObject {
 
     private func settingsDidChange() {
         persistSettings()
-        guard phase == .report else { return }
-        // A preset or format change invalidates every staged copy and Replace
-        // mark, and the variants were planned for the old setting. Keeps
-        // survive: they are preset-independent.
-        cancelInFlightEncode()
-        releaseAllStagedCopies()
-        replaceMarks.removeAll()
-        variants.removeAll()
-        itemFailures.removeAll()
-        lastCommit = nil
-        restoreStagedStateForFocus()
+        // Existing cached copies and Replace marks stay valid: the user
+        // approved those copies. A copy encoded under the old settings is
+        // only marked stale, which re-enables Compress on it so it can be
+        // re-encoded with the current parameters.
+        settingsGeneration &+= 1
     }
 
     // MARK: - Scan
@@ -652,11 +650,13 @@ public final class ShrinkersFlow: ObservableObject {
     }
 
     /// The focused item can be encoded now. Live Photos first need a stage
-    /// variant (Convert to Still / Compress Live Photo) to plan their output,
-    /// and an item whose verified copy is already cached needs no encoding.
+    /// variant (Convert to Still / Compress Live Photo) to plan their output.
+    /// A cached copy encoded under the current settings needs no encoding;
+    /// one from older settings can be re-encoded with Compress.
     public var canCompressFocused: Bool {
         guard phase == .report, !isCompressingFocused, let asset = focusedAsset,
-              isWalkMember(asset), stagedItems[asset.localIdentifier] == nil else { return false }
+              isWalkMember(asset) else { return false }
+        if stagedGeneration[asset.localIdentifier] == settingsGeneration { return false }
         if asset.kind == .livePhoto {
             return variants[asset.localIdentifier]?.livePhotoAction != nil
         }
@@ -753,6 +753,7 @@ public final class ShrinkersFlow: ObservableObject {
         case .prepared(let item):
             stagedItems[asset.localIdentifier] = item
             stagedDirectories[asset.localIdentifier] = runDirectory
+            stagedGeneration[asset.localIdentifier] = settingsGeneration
             focusedPreview = item
             focusedPreviewFailure = nil
         case .kept(let result):
@@ -953,6 +954,7 @@ public final class ShrinkersFlow: ObservableObject {
             }
             stagedItems.removeValue(forKey: id)
             stagedDirectories.removeValue(forKey: id)
+            stagedGeneration.removeValue(forKey: id)
             variants.removeValue(forKey: id)
             replaceMarks.remove(id)
             itemFailures.removeValue(forKey: id)
@@ -1042,6 +1044,7 @@ public final class ShrinkersFlow: ObservableObject {
         }
         stagedDirectories.removeValue(forKey: id)
         stagedItems.removeValue(forKey: id)
+        stagedGeneration.removeValue(forKey: id)
         if droppingMark { replaceMarks.remove(id) }
         if focusedAsset?.localIdentifier == id {
             focusedPreview = stagedItems[id]
@@ -1057,6 +1060,7 @@ public final class ShrinkersFlow: ObservableObject {
         }
         stagedItems = [:]
         stagedDirectories = [:]
+        stagedGeneration = [:]
         focusedPreview = nil
     }
 
