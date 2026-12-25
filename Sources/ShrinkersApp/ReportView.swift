@@ -153,16 +153,21 @@ struct SavingsPanel: View {
                     Text(hasSizes && savings > 0 ? DisplayFormat.estimated(savings) : "—")
                         .font(.system(size: 44, weight: .semibold, design: .rounded))
                         .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                        .allowsTightening(true)
                         .nativeNumericTextTransition()
                         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: savings)
                 }
-                Spacer()
+                Spacer(minLength: 8)
                 if hasSizes, estimate.shrinkableCount > 0 {
                     Text(estimate.shrinkableCount == 1
                          ? localized("1 item could shrink")
                          : localized("%d items could shrink", estimate.shrinkableCount))
                         .font(.callout)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
             }
             let note = Self.note(report: report, estimate: estimate)
