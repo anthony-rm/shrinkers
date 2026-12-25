@@ -76,13 +76,30 @@ public struct ScanReport: Equatable, Sendable {
         totalsByKind[kind] ?? KindTotal()
     }
 
-    public func estimate(for preset: Preset, overrides: EncodingOverrides = .none) -> PresetEstimate {
+    /// Kind totals with remembered items left out of the suggestion counts.
+    public func totals(for kind: MediaKind, excluding excluded: Set<String>) -> KindTotal {
+        guard !excluded.isEmpty else { return totals(for: kind) }
+        var count = 0
+        var bytes: Int64 = 0
+        for asset in assets where asset.kind == kind && !excluded.contains(asset.localIdentifier) {
+            count += 1
+            if let size = asset.knownByteSize { bytes += size }
+        }
+        return KindTotal(count: count, bytes: bytes)
+    }
+
+    public func estimate(
+        for preset: Preset,
+        overrides: EncodingOverrides = .none,
+        excluding excluded: Set<String> = []
+    ) -> PresetEstimate {
         var savings: Int64 = 0
         var shrinkableCount = 0
         var unknownSourceCount = 0
         var byKind: [MediaKind: Int64] = [:]
 
         for asset in assets {
+            if excluded.contains(asset.localIdentifier) { continue }
             guard asset.knownByteSize != nil else {
                 unknownSourceCount += 1
                 continue

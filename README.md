@@ -108,10 +108,14 @@ replace the oversized originals — only after you've seen the result.
   real saving sit underneath. A compressed copy stays cached when focus
   moves, so a mis-click never throws the encoding work away: revisiting the
   item shows its comparison instantly. **Keep** (K) needs no encoding and
-  discards any cached copy; it is remembered per asset across scans, sessions
-  and presets, so future scans skip the item. Kept items stay out of the list
-  unless **Show kept** is on, where they show as Kept with an un-keep action;
-  explicit Keeps are logged in History immediately. **Replace** (R) marks the
+  discards any cached copy; it is remembered per asset across scans, sessions,
+  presets and folder sources, so future scans skip the item and it drops out
+  of the estimated savings, the could-shrink count and the kind cards. Kept
+  items stay out of the list unless **Show kept** is on, where they show as
+  Kept with an un-keep action; explicit Keeps are logged in History
+  immediately. A compressed copy that comes out no smaller than its original
+  is never replaced: the original is kept automatically and remembered the
+  same way, so the item is not suggested again. **Replace** (R) marks the
   verified copy; it does not touch the library yet. Deciding advances to the
   next undecided item.
 - **Commit as a checkpoint.** Cached copies wait until a commit or a Keep.

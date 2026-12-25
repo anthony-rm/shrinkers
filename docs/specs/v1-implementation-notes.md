@@ -48,7 +48,14 @@ focused item (iCloud download progress, if any, then encode) and shows the
 comparison (movable centre bar by default, side by side if chosen in
 Settings); **Keep** records persistent keep memory with no encoding;
 **Replace** marks the staged copy; one commit runs `replace` for every marked
-item. A verified copy stays cached across focus moves — a mis-click never
+item. Keep memory also covers folder sources and is the single suggestion
+filter: kept identifiers are left out of the savings estimate and kind totals
+(and the review walk), so an item decided or remembered is not proposed again.
+A copy that verifies as not smaller than its original keeps the original
+automatically (`KeptFailure.notSmaller` on `ItemRunResult`) and joins the same
+memory, so the item stops being suggested after the failed attempt instead of
+returning on the next walk or scan. A verified copy stays cached across focus
+moves — a mis-click never
 throws the encoding work away — until **Keep** discards it, a commit consumes
 it, or a rescan/source switch invalidates every cached copy. Changing the
 preset, photo format or overrides leaves cached copies, Replace marks and

@@ -7,6 +7,7 @@ Notable changes to Shrinkers, newest first. Versions are SemVer; every release a
 ### Added
 
 - **macOS 27 capability gate:** the UI names features this Mac cannot run (Photos replacement before macOS 27), disables them with the reason, and the flow refuses defensively; folder sources are unaffected.
+- **No repeated suggestions:** Kept items now leave the suggested savings, the "could shrink" count and the kind cards, and Keep memory persists for folder sources too; a compressed copy that comes out no smaller than its original keeps the original and joins the same persistent memory, so it is no longer suggested on later scans or sessions.
 - **Native PhotoKit captions and keywords** on macOS 27, carried over on replacement.
 - **Optional 12 MP photo downscaling** for the Smallest files preset.
 - **Video trimming** in the focused stage before replacement, with a boundary-frame preview while dragging trim handles; trimming flows through encoding and verification.

@@ -32,6 +32,12 @@ public enum VerificationFailure: Equatable, Sendable {
     case audioMissing
     case unreadable(String)
 
+    /// The copy came out at or above the original's size: nothing to gain.
+    public var isNotSmaller: Bool {
+        if case .notSmaller = self { return true }
+        return false
+    }
+
     public var readableReason: String {
         switch self {
         case .copyMissing:

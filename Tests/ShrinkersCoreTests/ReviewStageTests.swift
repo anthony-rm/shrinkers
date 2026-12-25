@@ -34,7 +34,7 @@ import Testing
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("shrinkers-review-\(UUID().uuidString)", isDirectory: true)
         let spy = spy ?? ReplacementSpy()
-        spy.verificationCopyBytes = 20_000_000
+        if spy.verificationCopyBytes == 0 { spy.verificationCopyBytes = 20_000_000 }
         let stagingRoot = root.appendingPathComponent("Staging", isDirectory: true)
         let history = HistoryLog(fileURL: root.appendingPathComponent("History.json"))
         let services = spy.makeServices(history: history, stagingRoot: stagingRoot)
@@ -519,5 +519,75 @@ import Testing
         #expect(flow.focusedPreviewFailure == nil)
         #expect(stagedNames(harness.stagingRoot).isEmpty)
         #expect(spy.createdContexts.isEmpty)
+    }
+
+    @Test func keptItemsLeaveTheSavingsEstimateAndKindTotals() async throws {
+        let harness = makeHarness(assets: [video("v1"), photo("p1")])
+        defer { try? FileManager.default.removeItem(at: harness.root) }
+        let flow = harness.flow
+        await flow.requestAccessThenScan()
+        #expect(flow.estimate?.shrinkableCount == 2)
+        #expect(flow.totals(for: .video).count == 1)
+        #expect(flow.totals(for: .photo).count == 1)
+        #expect(!flow.isEverythingKept)
+
+        flow.focus(on: photo("p1"))
+        flow.keepFocused()
+
+        #expect(flow.estimate?.shrinkableCount == 1, "a kept item is no longer suggested")
+        #expect(flow.estimate?.savings(for: .photo) == 0)
+        #expect(flow.totals(for: .video).count == 1)
+        #expect(flow.totals(for: .photo).count == 0)
+        #expect(flow.walkAssets.contains { $0.localIdentifier == "p1" }, "Show kept still reaches it")
+        #expect(!flow.listedAssets.contains { $0.localIdentifier == "p1" })
+
+        flow.focus(on: video("v1"))
+        flow.keepFocused()
+
+        #expect(flow.estimate?.shrinkableCount == 0)
+        #expect(flow.estimate?.estimatedSavingsBytes == 0)
+        #expect(flow.isEverythingKept)
+    }
+
+    @Test func notSmallerCopyIsRememberedAndNeverSuggestedAgain() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("shrinkers-not-smaller-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ReviewSessionStore(fileURL: root.appendingPathComponent("ReviewSession.json"))
+        let spy = ReplacementSpy()
+        spy.verificationCopyBytes = 210_000_000
+        spy.verificationFailures = [.notSmaller(originalBytes: 200_000_000, copyBytes: 210_000_000)]
+        let assets = [video("v1", size: 200_000_000), photo("p1")]
+        let harness = makeHarness(assets: assets, spy: spy, sessionStore: store)
+        defer { try? FileManager.default.removeItem(at: harness.root) }
+        let flow = harness.flow
+        await flow.requestAccessThenScan()
+        #expect(flow.focusedAsset?.localIdentifier == "v1")
+        #expect(flow.estimate?.shrinkableCount == 2)
+
+        await flow.compressFocused()
+
+        #expect(!flow.isCompressingFocused)
+        #expect(flow.focusedPreview == nil)
+        #expect(flow.focusedPreviewFailure?.contains("isn't smaller") == true)
+        #expect(flow.isKept(video("v1")), "the bigger copy keeps the original and joins the memory")
+        #expect(flow.keptIdentifiers == ["v1"])
+        #expect(flow.listedAssets.map(\.localIdentifier) == ["p1"])
+        #expect(flow.estimate?.shrinkableCount == 1)
+        #expect(flow.totals(for: .video).count == 0)
+        #expect(store.load()?.keptIdentifiers == ["v1"])
+        let entries = try harness.history.entries()
+        #expect(entries.count == 1)
+        #expect(entries.first?.outcome == .kept)
+        #expect(entries.first?.reason?.contains("isn't smaller") == true)
+
+        // A new flow on the same store never suggests the item again.
+        let second = makeHarness(assets: assets, sessionStore: store)
+        defer { try? FileManager.default.removeItem(at: second.root) }
+        await second.flow.requestAccessThenScan()
+        #expect(second.flow.listedAssets.map(\.localIdentifier) == ["p1"])
+        #expect(second.flow.focusedAsset?.localIdentifier == "p1")
+        #expect(second.flow.estimate?.shrinkableCount == 1)
+        #expect(second.flow.totals(for: .video).count == 0)
     }
 }

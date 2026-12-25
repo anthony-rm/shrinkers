@@ -183,6 +183,7 @@ private func photoAsset(size: Int64 = 12_000_000) -> AssetSnapshot {
         #expect(!result.isReplaced)
         #expect(result.keptReason?.contains("Verification failed") == true)
         #expect(result.keptReason?.contains("isn't smaller") == true)
+        #expect(result.failure == .notSmaller)
         #expect(fixture.spy.createdContexts.isEmpty)
         #expect(fixture.spy.deletedIdentifierBatches.isEmpty)
     }

@@ -218,8 +218,21 @@ public final class ShrinkersFlow: ObservableObject {
 
     // MARK: - Scan
 
+    /// What is still left to shrink: kept items are remembered and never
+    /// suggested again, so they stay out of the savings estimate.
     public var estimate: PresetEstimate? {
-        report?.estimate(for: preset, overrides: encodingOverrides)
+        report?.estimate(for: preset, overrides: encodingOverrides, excluding: keptIdentifiers)
+    }
+
+    /// Kind totals for the suggestion cards, without remembered items.
+    public func totals(for kind: MediaKind) -> KindTotal {
+        report?.totals(for: kind, excluding: keptIdentifiers) ?? KindTotal()
+    }
+
+    /// Every walk item is already remembered as kept.
+    public var isEverythingKept: Bool {
+        let walk = (report?.assets ?? []).filter { isWalkMember($0) }
+        return !walk.isEmpty && walk.allSatisfy { keptIdentifiers.contains($0.localIdentifier) }
     }
 
     public var sourceIsFolder: Bool {
@@ -268,11 +281,9 @@ public final class ShrinkersFlow: ObservableObject {
         self.access = access
         self.loader = loader
         self.services = services
-        self.sessionStore = nil
         self.sourceName = sourceName
         report = nil
         run = nil
-        keptIdentifiers = []
         replaceMarks = []
         variants = [:]
         itemFailures = [:]
@@ -643,6 +654,16 @@ public final class ShrinkersFlow: ObservableObject {
         ))
     }
 
+    /// A copy that came out no smaller than its original keeps the original
+    /// and joins the persistent keep memory, so the item is not suggested
+    /// again on later walks or scans.
+    private func rememberNotSmaller(_ result: ItemRunResult, asset: AssetSnapshot) {
+        guard result.failure == .notSmaller else { return }
+        if keptIdentifiers.insert(asset.localIdentifier).inserted {
+            persistSession()
+        }
+    }
+
     // MARK: - Stage: Compress
 
     public var focusedVariant: ReviewVariant? {
@@ -761,6 +782,7 @@ public final class ShrinkersFlow: ObservableObject {
             focusedPreview = nil
             focusedPreviewFailure = result.keptReason
             itemFailures[asset.localIdentifier] = result.keptReason
+            rememberNotSmaller(result, asset: asset)
         }
         refreshHistory()
     }
@@ -963,6 +985,7 @@ public final class ShrinkersFlow: ObservableObject {
                 applyCommittedReplacement(item: item, copyIdentifier: copyIdentifier, copyBytes: copyBytes)
             case .kept(let reason):
                 itemFailures[id] = reason
+                if result.failure == .notSmaller { rememberNotSmaller(result, asset: item.asset) }
             }
             run = RunProgress(total: total, completed: index + 1, current: nil, results: results, summary: nil)
         }

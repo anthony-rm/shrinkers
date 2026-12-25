@@ -449,6 +449,11 @@ public enum PrepareOutcome: Equatable, Sendable {
     case kept(ItemRunResult)
 }
 
+public enum KeptFailure: String, Codable, Equatable, Sendable {
+    /// The compressed copy was not smaller than the original.
+    case notSmaller
+}
+
 public struct ItemRunResult: Codable, Identifiable, Equatable, Sendable {
     public enum Outcome: Codable, Equatable, Sendable {
         case replaced(copyIdentifier: String, copyBytes: Int64)
@@ -461,6 +466,8 @@ public struct ItemRunResult: Codable, Identifiable, Equatable, Sendable {
     public let sourceBytes: Int64
     public let outcome: Outcome
     public let historyWarning: String?
+    /// Set when a keep happened because the copy failed a specific gate.
+    public let failure: KeptFailure?
 
     public init(
         id: String,
@@ -468,7 +475,8 @@ public struct ItemRunResult: Codable, Identifiable, Equatable, Sendable {
         estimatedSavingsBytes: Int64,
         sourceBytes: Int64,
         outcome: Outcome,
-        historyWarning: String? = nil
+        historyWarning: String? = nil,
+        failure: KeptFailure? = nil
     ) {
         self.id = id
         self.asset = asset
@@ -476,6 +484,7 @@ public struct ItemRunResult: Codable, Identifiable, Equatable, Sendable {
         self.sourceBytes = sourceBytes
         self.outcome = outcome
         self.historyWarning = historyWarning
+        self.failure = failure
     }
 
     public var isReplaced: Bool {
@@ -758,11 +767,13 @@ public struct ReplacementPipeline: Sendable {
         }
         guard verification.passed else {
             Self.cleanup(draft.stagingDirectory)
+            let notSmaller = verification.failures.contains { $0.isNotSmaller }
             return .kept(recordKept(
                 asset: draft.asset, preset: draft.preset,
                 estimatedSavingsBytes: draft.estimatedSavingsBytes,
                 sourceBytes: draft.sourceBytes,
-                reason: localized("Verification failed: %@", verification.readableReason)
+                reason: localized("Verification failed: %@", verification.readableReason),
+                keptFailure: notSmaller ? .notSmaller : nil
             ))
         }
         let copyBytes = verification.copy?.byteSize ?? 0
@@ -1009,13 +1020,13 @@ public struct ReplacementPipeline: Sendable {
 
     private func recordKept(
         asset: AssetSnapshot, preset: Preset, estimatedSavingsBytes: Int64,
-        sourceBytes: Int64, reason: String
+        sourceBytes: Int64, reason: String, keptFailure: KeptFailure? = nil
     ) -> ItemRunResult {
         record(
             asset: asset, preset: preset, estimatedSavingsBytes: estimatedSavingsBytes,
             sourceBytes: sourceBytes, resultBytes: sourceBytes,
             outcome: .kept, copyIdentifier: nil, reason: reason,
-            recordID: nil, undo: nil
+            recordID: nil, undo: nil, keptFailure: keptFailure
         )
     }
 
@@ -1023,7 +1034,8 @@ public struct ReplacementPipeline: Sendable {
         asset: AssetSnapshot, preset: Preset, estimatedSavingsBytes: Int64,
         sourceBytes: Int64, resultBytes: Int64,
         outcome: HistoryOutcome, copyIdentifier: String?, reason: String?,
-        recordID: String?, undo: HistoryUndo?
+        recordID: String?, undo: HistoryUndo?,
+        keptFailure: KeptFailure? = nil
     ) -> ItemRunResult {
         let entry = HistoryEntry(
             recordID: recordID,
@@ -1062,7 +1074,8 @@ public struct ReplacementPipeline: Sendable {
             estimatedSavingsBytes: estimatedSavingsBytes,
             sourceBytes: sourceBytes,
             outcome: resultOutcome,
-            historyWarning: warning
+            historyWarning: warning,
+            failure: keptFailure
         )
     }
 

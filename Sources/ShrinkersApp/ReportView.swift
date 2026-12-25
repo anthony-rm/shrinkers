@@ -136,7 +136,7 @@ struct SavingsPanel: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let estimate = report.estimate(for: model.preset, overrides: model.encodingOverrides)
+        let estimate = model.estimate ?? PresetEstimate()
         let hasSizes = report.sizedCount > 0
         let savings = estimate.estimatedSavingsBytes
         VStack(alignment: .leading, spacing: 5) {
@@ -170,7 +170,7 @@ struct SavingsPanel: View {
                         .fixedSize(horizontal: true, vertical: false)
                 }
             }
-            let note = Self.note(report: report, estimate: estimate)
+            let note = Self.note(report: report, estimate: estimate, allKept: model.isEverythingKept)
             if !note.isEmpty {
                 Text(note)
                     .font(.caption)
@@ -183,10 +183,11 @@ struct SavingsPanel: View {
         .accessibilityElement(children: .combine)
     }
 
-    private static func note(report: ScanReport, estimate: PresetEstimate) -> String {
+    private static func note(report: ScanReport, estimate: PresetEstimate, allKept: Bool) -> String {
         if report.assetCount == 0 { return localized("Nothing to measure.") }
         if report.sizedCount == 0 { return localized("Photos didn't report file sizes for these items.") }
         if estimate.estimatedSavingsBytes == 0 {
+            if allKept { return localized("All items are kept.") }
             return localized("An estimate. Nothing is expected to shrink with this preset.")
         }
         return ""
@@ -200,13 +201,13 @@ struct BreakdownPanel: View {
     let report: ScanReport
 
     var body: some View {
-        let estimate = report.estimate(for: model.preset, overrides: model.encodingOverrides)
-        let kinds = MediaKind.allCases.filter { report.totals(for: $0).count > 0 }
+        let estimate = model.estimate ?? PresetEstimate()
+        let kinds = MediaKind.allCases.filter { model.totals(for: $0).count > 0 }
         VStack(spacing: 8) {
             ForEach(kinds, id: \.self) { kind in
                 KindCard(
                     kind: kind,
-                    total: report.totals(for: kind),
+                    total: model.totals(for: kind),
                     savings: estimate.savings(for: kind),
                     isFilterActive: model.kindFilter == kind,
                     onToggle: { model.toggleKindFilter(kind) }

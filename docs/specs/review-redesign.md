@@ -78,11 +78,16 @@ there still stand.
 
 ## 4. Persistent Keep memory
 
-- A Keep is remembered per asset across scans, reviews, sessions and presets
-  (it is preset-independent).
-- Future walks skip kept items. The list shows them as Kept with an un-keep
-  action; a "Show kept" toggle reveals them; un-keeping returns the original
-  to the walk (nothing to discard — it was never encoded).
+- A Keep is remembered per asset across scans, reviews, sessions, presets and
+  folder sources (it is preset-independent).
+- Future walks skip kept items, and kept items are left out of the suggested
+  savings, the "could shrink" count and the kind cards. The list shows them as
+  Kept with an un-keep action; a "Show kept" toggle reveals them; un-keeping
+  returns the original to the walk (nothing to discard — it was never
+  encoded).
+- A copy that verifies as not smaller than its original keeps the original
+  automatically and joins the same persistent keep memory, so the item is not
+  suggested again after the failed attempt.
 - No bulk "forget all keeps" in this version.
 
 ## 5. Scope fence

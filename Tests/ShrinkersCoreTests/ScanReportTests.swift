@@ -92,4 +92,25 @@ import Testing
         let estimate = report.estimate(for: .keep4K)
         #expect(estimate == PresetEstimate())
     }
+
+    @Test func estimateAndTotalsCanLeaveRememberedItemsOut() {
+        let report = ScanReport(assets: [
+            video("keep", size: 200_000_000),
+            video("open", size: 200_000_000),
+            photo("p", size: 80_000_000),
+            photo("p-unknown", size: nil),
+        ])
+        let all = report.estimate(for: .keep4K)
+        #expect(all.shrinkableCount == 3)
+        #expect(report.totals(for: .photo) == KindTotal(count: 2, bytes: 80_000_000))
+
+        let excluded: Set<String> = ["keep", "p-unknown"]
+        let remaining = report.estimate(for: .keep4K, excluding: excluded)
+        #expect(remaining.shrinkableCount == 2)
+        #expect(remaining.unknownSourceCount == 0)
+        #expect(remaining.estimatedSavingsBytes == all.estimatedSavingsBytes - all.savings(for: .video) / 2)
+        #expect(report.totals(for: .video, excluding: excluded) == KindTotal(count: 1, bytes: 200_000_000))
+        #expect(report.totals(for: .photo, excluding: excluded) == KindTotal(count: 1, bytes: 80_000_000))
+        #expect(report.totals(for: .video, excluding: ["open", "keep"]) == KindTotal())
+    }
 }
