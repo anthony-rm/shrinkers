@@ -453,14 +453,23 @@ uses macOS 26+ SDK styles with the macOS 13–15 bordered/material fallbacks:
   `Divider()`.
 - **Buttons**: `.nativeProminentButton()` → `.glassProminent` (macOS 26+) /
   `.borderedProminent`; `.nativeButton()` → `.glass` / `.bordered`;
-  `.nativeIconButton()` → `.glass` circle / bordered circle from 14+;
-  `.buttonBorderShape(.roundedRectangle(radius: 12))` is baked into both action
-  helpers on 14+ (onboarding's explicit `.nativeActionButtonShape()` remains
-  harmless). Main action buttons use `.controlSize(.large)`; destructive
+  `.nativeIconButton()` → `.glass` circle / bordered circle from 14+.
+  On macOS 26+ glass buttons are capsules (`buttonBorderShape(.capsule)`) so
+  they match the glass pills and bars; the bordered fallback keeps the
+  12-point rounded rectangle on 14+ (onboarding's `.nativeActionButtonShape()`
+  follows the same rule). The glass code sits behind
+  `#if canImport(SwiftUI, _version: 7.0)` — never `#if swift(>=6.2)`, because
+  `swift()` tests the language mode and the package builds in Swift 5 mode,
+  which silently disabled every Liquid Glass branch. Main action buttons use
+  `.controlSize(.large)`; destructive
   actions are neutral glass with a trash icon and get red only in the native
   confirmation alert (no red-tinted toolbar buttons). Primary CTAs carry SF
   Symbol icons (`eye`, shrink arrows, trash, undo, refresh) where they add
   meaning; decision buttons stay text-only.
+- **Corner scale**: one scale in `GlassCorners` — cards/panels 16, inset
+  surfaces (list rows, notices, result rows, media previews) 12, floating
+  bars 22, selection highlight inside a list 8. Every `.nativeGlassCard`,
+  clip shape and media corner uses it, so no view keeps a stray radius.
 - **Interactive elements**: items carry no checkbox — a click focuses the row,
   with a hover highlight and a neutral focus-row wash (accent reserved for
   the Replace mark and kind filter); kind cards are clickable glass cards
@@ -473,8 +482,10 @@ uses macOS 26+ SDK styles with the macOS 13–15 bordered/material fallbacks:
   subtle lift shadow on cards. Applied to savings/review
   panels, kind cards, badges, stage header chips, comparison labels,
   video/zoom chrome and history/result rows. Onboarding CTAs are glass buttons
-  sharing the 12-point shape; comparison overlay chrome uses glass pills with
-  borderless buttons and the system slider.
+  sharing the capsule shape; comparison overlay chrome uses glass pills with
+  borderless buttons and the system slider; the Live Photo motion player uses
+  the same glass pill as the other players; the row un-keep action is a glass
+  icon button.
 - **Motion**: `nativeNumericTextTransition()` on savings/commit/space-freed
   figures, `nativeSymbolReplaceTransition()` on card indicators,
   spring phase transitions, fade/scale for the Compressing overlay and

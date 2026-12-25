@@ -17,6 +17,7 @@ Notable changes to Shrinkers, newest first. Versions are SemVer; every release a
 
 ### Changed
 
+- **Liquid Glass controls on macOS 26+:** buttons, cards, bars and pills now actually use the Liquid Glass styles (a compile-time guard tested the Swift language version, which is 5 for this package, so every control silently fell back to the pre-26 bordered/material look); glass buttons are capsules like the glass pills and bars, and every card, inset surface, preview and bar shares one corner scale (`GlassCorners`).
 - **Single-stage review workspace:** the report's left column holds the savings panel, kind filter cards and the largest-items list at one shared width, with a focused stage beside it. Compress stages a verified copy for the focused item, Replace marks it, and the bottom-bar commit replaces every marked item at once (checkpoint: keep reviewing and commit again). A compressed copy stays cached across focus moves until **Keep** discards it (or a commit consumes it, or a rescan or source switch invalidates it); changing the preset, photo format or compression overrides keeps cached copies and Replace marks, and marks cached copies stale so Compress can re-encode them with the new settings. Keep marks survive everything.
 - Photo format moved from the report toolbar into Compression Settings.
 - Start-screen reassurance copy now says "Nothing changes until you replace."

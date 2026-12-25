@@ -197,14 +197,14 @@ struct OnboardingView: View {
     private var deniedContent: some View {
         VStack(spacing: 20) {
             ZStack {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                RoundedRectangle(cornerRadius: GlassCorners.card, style: .continuous)
                     .fill(.clear)
                 Image(systemName: "lock.shield")
                     .font(.system(size: 34, weight: .light))
                     .foregroundStyle(Self.brand)
             }
             .frame(width: 92, height: 92)
-            .nativeGlassCard(cornerRadius: 20)
+            .nativeGlassCard(cornerRadius: GlassCorners.card)
             .shadow(color: .black.opacity(0.08), radius: 14, y: 6)
             Text(localized("Shrinkers needs access to your photos."))
                 .font(.title2.weight(.semibold))
@@ -309,7 +309,7 @@ struct SampleSavingsCard: View {
     var body: some View {
         HStack(spacing: 14) {
             ZStack {
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                RoundedRectangle(cornerRadius: GlassCorners.media, style: .continuous)
                     .fill(
                         LinearGradient(
                             colors: [Self.brand, Self.brand.opacity(0.72)],
@@ -356,7 +356,7 @@ struct SampleSavingsCard: View {
         }
         .padding(20)
         .frame(maxWidth: 500)
-        .nativeGlassCard(cornerRadius: 18)
+        .nativeGlassCard(cornerRadius: GlassCorners.card)
         .shadow(color: .black.opacity(0.11), radius: 18, y: 8)
         .accessibilityElement(children: .combine)
     }

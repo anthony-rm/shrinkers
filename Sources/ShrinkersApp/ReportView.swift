@@ -179,7 +179,7 @@ struct SavingsPanel: View {
         }
         .padding(22)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .nativeGlassCard(cornerRadius: 16)
+        .nativeGlassCard(cornerRadius: GlassCorners.card)
         .accessibilityElement(children: .combine)
     }
 
@@ -260,7 +260,7 @@ struct KindCard: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .nativeGlassCard(cornerRadius: 12, interactive: true)
+            .nativeGlassCard(cornerRadius: GlassCorners.card, interactive: true)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -340,7 +340,7 @@ struct ReviewColumn: View {
         }
         .padding(12)
         .frame(maxHeight: .infinity, alignment: .top)
-        .nativeGlassCard(cornerRadius: 14)
+        .nativeGlassCard(cornerRadius: GlassCorners.card)
     }
 
     /// Keyboard navigation moves focus in the flow; the list follows so the
@@ -456,18 +456,19 @@ struct ItemRow: View {
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.borderless)
+                .nativeIconButton()
+                .controlSize(.small)
                 .help(localized("Un-keep"))
                 .accessibilityLabel(localized("Un-keep"))
             }
         }
         .padding(.horizontal, 4)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: GlassCorners.row, style: .continuous)
                 .fill(rowFill)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: GlassCorners.row, style: .continuous)
                 .stroke(rowStroke, lineWidth: 1)
         )
     }
@@ -526,7 +527,7 @@ struct InlineNotice: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .nativeGlassCard(cornerRadius: 10)
+        .nativeGlassCard(cornerRadius: GlassCorners.inset)
     }
 }
 
@@ -559,7 +560,7 @@ struct ReportBar: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
-            .nativeGlassBar(cornerRadius: 22)
+            .nativeGlassBar(cornerRadius: GlassCorners.bar)
             if model.isCompressingFocused {
                 Button(localized("Stop")) {
                     model.stopFocusedCompression()

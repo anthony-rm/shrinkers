@@ -84,14 +84,14 @@ struct VideoTrimSheet: View {
                 .font(.title3.weight(.semibold))
 
             ZStack {
-                RoundedRectangle(cornerRadius: 12).fill(Color.black.opacity(0.82))
+                RoundedRectangle(cornerRadius: GlassCorners.media).fill(Color.black.opacity(0.82))
                 VideoPreviewPlayer(
                     source: source,
                     identity: "trim|\(asset.localIdentifier)",
                     autoPlay: false,
                     externalController: previewController
                 )
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .clipShape(RoundedRectangle(cornerRadius: GlassCorners.media))
             }
             .frame(height: 250)
 

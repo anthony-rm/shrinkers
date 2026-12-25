@@ -64,7 +64,7 @@ struct AssetPreviewStage: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .nativeGlassCard(cornerRadius: 16)
+        .nativeGlassCard(cornerRadius: GlassCorners.card)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.20), value: preparedPreview?.id)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: model.isCompressingFocused)
         .contextMenu {
@@ -131,7 +131,7 @@ struct AssetPreviewStage: View {
 
     private var previewArea: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 12).fill(Color.black.opacity(0.07))
+            RoundedRectangle(cornerRadius: GlassCorners.media).fill(Color.black.opacity(0.07))
             if let prepared = preparedPreview {
                 if prepared.trimRange != nil {
                     // A trimmed copy is a different timeline from the original,
@@ -171,7 +171,7 @@ struct AssetPreviewStage: View {
                 }
             }
             if model.isCompressingFocused {
-                RoundedRectangle(cornerRadius: 12).fill(Color.black.opacity(0.22))
+                RoundedRectangle(cornerRadius: GlassCorners.media).fill(Color.black.opacity(0.22))
                 HStack(spacing: 8) {
                     ProgressView()
                         .controlSize(.small)
@@ -186,7 +186,7 @@ struct AssetPreviewStage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .frame(minHeight: 160)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: GlassCorners.media))
     }
 
     @ViewBuilder
@@ -217,7 +217,7 @@ struct AssetPreviewStage: View {
             } label: {
                 Image(systemName: "arrow.up.left.and.arrow.down.right")
             }
-            .nativeButton()
+            .nativeIconButton()
             .controlSize(.large)
             .disabled(!model.canOpenFullScreenComparison)
             .help(localized("Full Screen (⇧⌘F)"))

@@ -188,7 +188,7 @@ struct FullScreenComparisonView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
-            .nativeGlassBar(cornerRadius: 22)
+            .nativeGlassBar(cornerRadius: GlassCorners.bar)
         }
         .padding(.top, 14)
         .frame(maxWidth: .infinity)
@@ -224,9 +224,16 @@ struct FullScreenComparisonView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
-            .nativeGlassBar(cornerRadius: 22)
-            Button(localized("Replace")) {
+            .nativeGlassBar(cornerRadius: GlassCorners.bar)
+            Button {
                 model.markFocusedForReplacement()
+            } label: {
+                Label(
+                    localized("Replace"),
+                    systemImage: focused.map { model.isReplaceMarked($0) } == true
+                        ? "checkmark"
+                        : "arrow.down.right.and.arrow.up.left"
+                )
             }
             .nativeProminentButton()
             .controlSize(.large)

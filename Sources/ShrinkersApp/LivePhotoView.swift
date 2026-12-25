@@ -150,12 +150,12 @@ struct LivePhotoActionSheet: View {
             .labelsHidden()
 
             ZStack {
-                RoundedRectangle(cornerRadius: 10)
+                RoundedRectangle(cornerRadius: GlassCorners.media)
                     .fill(Color.black.opacity(0.82))
                 if picker.usesMotionFrame {
                     if let player = picker.player {
                         MotionPlayerLayerView(player: player)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .clipShape(RoundedRectangle(cornerRadius: GlassCorners.media))
                     } else if state.isLoadingLiveMotion {
                         ProgressView()
                             .controlSize(.small)
@@ -173,7 +173,7 @@ struct LivePhotoActionSheet: View {
                     Image(nsImage: image)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .clipShape(RoundedRectangle(cornerRadius: GlassCorners.media))
                 } else if state.isLoading {
                     ProgressView()
                         .controlSize(.small)
@@ -185,7 +185,7 @@ struct LivePhotoActionSheet: View {
             }
             .frame(height: 300)
             .frame(maxWidth: .infinity)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .clipShape(RoundedRectangle(cornerRadius: GlassCorners.media))
 
             if picker.usesMotionFrame && picker.player != nil {
                 HStack(spacing: 10) {
@@ -193,8 +193,8 @@ struct LivePhotoActionSheet: View {
                         picker.togglePlayback()
                     } label: {
                         Image(systemName: picker.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.callout)
-                            .frame(width: 28, height: 28)
+                            .font(.system(size: 14, weight: .semibold))
+                            .frame(width: 26, height: 26)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.borderless)
@@ -208,6 +208,9 @@ struct LivePhotoActionSheet: View {
                         in: 0...max(picker.duration, 0.01)
                     )
                 }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .nativeGlassPill()
             }
 
             HStack(spacing: 10) {

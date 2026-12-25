@@ -3,6 +3,17 @@ import SwiftUI
 /// Native macOS 26+ Liquid Glass controls, with the pre-26 bordered styles as
 /// fallback so the macOS 13 floor keeps working.
 
+/// One corner scale for the whole interface: cards and panels, small inset
+/// surfaces (list rows, notices, result rows), media previews, floating bars.
+enum GlassCorners {
+    static let card: CGFloat = 16
+    static let inset: CGFloat = 12
+    static let media: CGFloat = 12
+    static let bar: CGFloat = 22
+    /// Selection highlight inside a list card.
+    static let row: CGFloat = 8
+}
+
 extension View {
     /// Primary action: glass prominent on macOS 26+, bordered prominent before.
     func nativeProminentButton() -> some View {
@@ -84,7 +95,9 @@ private struct NativeProminentControlSizeModifier: ViewModifier {
 private struct NativeActionButtonShapeModifier: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
-        if #available(macOS 14.0, *) {
+        if #available(macOS 26.0, *) {
+            content.buttonBorderShape(.capsule)
+        } else if #available(macOS 14.0, *) {
             content.buttonBorderShape(.roundedRectangle(radius: 12))
         } else {
             content
@@ -95,9 +108,9 @@ private struct NativeActionButtonShapeModifier: ViewModifier {
 private struct NativeProminentButtonModifier: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
-        #if swift(>=6.2) && canImport(SwiftUI, _version: 7.0)
+        #if canImport(SwiftUI, _version: 7.0)
         if #available(macOS 26.0, *) {
-            content.buttonStyle(.glassProminent).buttonBorderShape(.roundedRectangle(radius: 12))
+            content.buttonStyle(.glassProminent).buttonBorderShape(.capsule)
         } else if #available(macOS 14.0, *) {
             content.buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius: 12))
         } else {
@@ -116,9 +129,9 @@ private struct NativeProminentButtonModifier: ViewModifier {
 private struct NativeButtonModifier: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
-        #if swift(>=6.2) && canImport(SwiftUI, _version: 7.0)
+        #if canImport(SwiftUI, _version: 7.0)
         if #available(macOS 26.0, *) {
-            content.buttonStyle(.glass).buttonBorderShape(.roundedRectangle(radius: 12))
+            content.buttonStyle(.glass).buttonBorderShape(.capsule)
         } else if #available(macOS 14.0, *) {
             content.buttonStyle(.bordered).buttonBorderShape(.roundedRectangle(radius: 12))
         } else {
@@ -137,7 +150,7 @@ private struct NativeButtonModifier: ViewModifier {
 private struct NativeIconButtonModifier: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
-        #if swift(>=6.2) && canImport(SwiftUI, _version: 7.0)
+        #if canImport(SwiftUI, _version: 7.0)
         if #available(macOS 26.0, *) {
             content.buttonStyle(.glass).buttonBorderShape(.circle)
         } else if #available(macOS 14.0, *) {
@@ -157,13 +170,13 @@ private struct NativeIconButtonModifier: ViewModifier {
 
 extension View {
     /// Rounded content panel: Liquid Glass on macOS 26+, regular material before.
-    func nativeGlassCard(cornerRadius: CGFloat = 16, interactive: Bool = false) -> some View {
+    func nativeGlassCard(cornerRadius: CGFloat = GlassCorners.card, interactive: Bool = false) -> some View {
         modifier(NativeGlassCardModifier(cornerRadius: cornerRadius, interactive: interactive))
     }
 
     /// Floating bottom action bar: Liquid Glass capsule-panel on macOS 26+,
     /// material + hairline border + soft shadow before.
-    func nativeGlassBar(cornerRadius: CGFloat = 22) -> some View {
+    func nativeGlassBar(cornerRadius: CGFloat = GlassCorners.bar) -> some View {
         modifier(NativeGlassBarModifier(cornerRadius: cornerRadius))
     }
 
@@ -179,7 +192,7 @@ private struct NativeGlassBarModifier: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        #if swift(>=6.2) && canImport(SwiftUI, _version: 7.0)
+        #if canImport(SwiftUI, _version: 7.0)
         if #available(macOS 26.0, *) {
             content
                 .glassEffect(.regular, in: shape)
@@ -206,7 +219,7 @@ private struct NativeGlassCardModifier: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        #if swift(>=6.2) && canImport(SwiftUI, _version: 7.0)
+        #if canImport(SwiftUI, _version: 7.0)
         if #available(macOS 26.0, *) {
             content
                 .glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
@@ -231,7 +244,7 @@ private struct NativeGlassPillModifier: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        #if swift(>=6.2) && canImport(SwiftUI, _version: 7.0)
+        #if canImport(SwiftUI, _version: 7.0)
         if #available(macOS 26.0, *) {
             content.glassEffect(interactive ? .regular.interactive() : .regular, in: Capsule())
         } else {

@@ -693,8 +693,8 @@ struct ComparisonView: View {
             composed
         } else {
             composed
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.08), lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: GlassCorners.media))
+                .overlay(RoundedRectangle(cornerRadius: GlassCorners.media).stroke(Color.white.opacity(0.08), lineWidth: 1))
         }
     }
 }

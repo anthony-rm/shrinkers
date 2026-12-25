@@ -105,7 +105,7 @@ struct RunResultRow: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
         .background(
-            RoundedRectangle(cornerRadius: 10)
+            RoundedRectangle(cornerRadius: GlassCorners.inset, style: .continuous)
                 .fill(result.isReplaced ? Color.accentColor.opacity(0.08) : Color.primary.opacity(0.03))
         )
         .accessibilityElement(children: .combine)
@@ -146,7 +146,7 @@ struct EditedDisclosureView: View {
                 .padding(.vertical, 8)
             }
             .frame(maxHeight: 160)
-            .nativeGlassCard(cornerRadius: 10)
+            .nativeGlassCard(cornerRadius: GlassCorners.inset)
             Text("Replacing an edited item removes its unedited original and Photos' revert ability. The copy keeps the edited look.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -324,7 +324,7 @@ struct HistoryRow: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
-        .nativeGlassCard(cornerRadius: 10)
+        .nativeGlassCard(cornerRadius: GlassCorners.inset)
         .accessibilityElement(children: .combine)
     }
 
