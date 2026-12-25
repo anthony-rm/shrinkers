@@ -11,7 +11,7 @@ Notable changes to Shrinkers, newest first. Versions are SemVer; every release a
 - **Optional 12 MP photo downscaling** for the Smallest files preset.
 - **Video trimming** in the focused stage before replacement, with a boundary-frame preview while dragging trim handles; trimming flows through encoding and verification.
 - **Persistent Keep memory:** a Keep is remembered per asset across scans, sessions and presets; kept items leave the list until **Show kept** is on, where they can be un-kept.
-- **Comparison window:** ⇧⌘F (or the expand button on the comparison) opens a separate window with the same comparison view and mirrored Compress, Keep, Replace and previous/next controls.
+- **Full-screen comparison:** ⇧⌘F (or the expand button on the comparison) puts the main window into real macOS full screen with the comparison edge to edge and floating Compress, Keep, Replace and previous/next controls; Esc or Close returns to the report on the same item.
 - **Comparison layout setting:** Compression Settings offers **Moving bar** (default: a draggable centre bar wipes between original and copy) or **Side by side** (two equal panes).
 - Lightfast suite identity: the About panel credits Lightfast, and Help has a Lightfast menu linking to Keepers, Shrinkers and the suite on GitHub.
 

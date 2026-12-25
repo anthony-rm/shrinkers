@@ -115,7 +115,8 @@ public final class ShrinkersFlow: ObservableObject {
     @Published public private(set) var focusedPreviewFailure: String?
     /// Per-item session variants (trim range / Live Photo action).
     @Published public private(set) var variants: [String: ReviewVariant] = [:]
-    @Published public var comparisonWindowOpen = false
+    /// True while the comparison fills the main window in real full screen.
+    @Published public var fullScreenPresented = false
 
     @Published public private(set) var run: RunProgress?
     @Published public private(set) var isStopping = false
@@ -282,7 +283,7 @@ public final class ShrinkersFlow: ObservableObject {
         focusedIdentifier = nil
         scanFailureMessage = nil
         editedDisclosurePresented = false
-        comparisonWindowOpen = false
+        fullScreenPresented = false
         undoMessage = nil
         let status = await access.currentStatus()
         authorization = status
@@ -297,6 +298,7 @@ public final class ShrinkersFlow: ObservableObject {
         guard authorization == .granted, phase != .compressing else { return }
         cancelInFlightEncode()
         releaseAllStagedCopies()
+        fullScreenPresented = false
         replaceMarks = []
         variants = [:]
         itemFailures = [:]
@@ -341,6 +343,7 @@ public final class ShrinkersFlow: ObservableObject {
     private func runScan(useCache: Bool) async {
         cancelInFlightEncode()
         releaseAllStagedCopies()
+        fullScreenPresented = false
         phase = .scanning
         scanFailureMessage = nil
         scanGeneration += 1
@@ -1079,26 +1082,26 @@ public final class ShrinkersFlow: ObservableObject {
 
     // MARK: - Comparison window
 
-    /// The comparison window only opens when there is a comparison to show.
-    public var canOpenComparisonWindow: Bool {
+    /// Full screen only opens when there is a comparison to show.
+    public var canOpenFullScreenComparison: Bool {
         phase == .report && focusedPreview != nil
     }
 
-    public func openComparisonWindow() {
-        guard canOpenComparisonWindow else { return }
-        comparisonWindowOpen = true
+    public func openFullScreenComparison() {
+        guard canOpenFullScreenComparison else { return }
+        fullScreenPresented = true
     }
 
-    public func toggleComparisonWindow() {
-        if comparisonWindowOpen {
-            closeComparisonWindow()
+    public func toggleFullScreenComparison() {
+        if fullScreenPresented {
+            closeFullScreenComparison()
         } else {
-            openComparisonWindow()
+            openFullScreenComparison()
         }
     }
 
-    public func closeComparisonWindow() {
-        comparisonWindowOpen = false
+    public func closeFullScreenComparison() {
+        fullScreenPresented = false
     }
 
     // MARK: - Deletion

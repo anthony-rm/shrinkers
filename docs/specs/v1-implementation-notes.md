@@ -431,7 +431,8 @@ uses macOS 26+ SDK styles with the macOS 13–15 bordered/material fallbacks:
   (`.controlSize(.extraLarge)` on 14+, `.large` before, `.callout.weight(.medium)`),
   an icon-only settings button, and the preset detail in the preset picker's
   `.help`. The photo-format picker now lives in Compression Settings; the
-  comparison window and the progress screen carry their own bars. No fake
+  full-screen comparison overlays its own bars and hides the window toolbar
+  while presented, and the progress screen carries its own bars. No fake
   custom header bar remains.
 - **Bottom bars are floating glass clusters plus a separate primary pill.**
   `.nativeGlassBar(cornerRadius:)` renders a `.glassEffect(.regular, in:)`
@@ -441,8 +442,9 @@ uses macOS 26+ SDK styles with the macOS 13–15 bordered/material fallbacks:
   (`.nativeProminentButton().controlSize(.large)`) sits beside the cluster.
   Report: cluster `[Item x of y | Delete…]`, primary `Replace N originals ·
   free X` (also the disabled "Replace" until something is marked).
-  Comparison window: cluster `[← → | Keep | Compress]`, primary `Replace`;
-  its top bar is a glass cluster `[x of y | title | Close]`. Compressing
+  Full-screen comparison: floating cluster `[← → | Keep | Compress]`, primary
+  `Replace`; its top bar is a glass cluster `[x of y | title | Close]` inside
+  the safe area while the comparison itself fills the screen. Compressing
   floats its Stop button bottom-trailing. Bottom bars are attached with
   `.safeAreaInset` and use a transparent window background, not `.bar` +
   `Divider()`.
@@ -603,11 +605,20 @@ equal panes, original left, compressed right. Both have synced zoom/pan
 synced playback (videos: play/pause, scrubber, time). Changing the style is
 purely presentational: it never discards cached copies or Replace marks.
 The stage shows the comparison once a verified copy exists; ⇧⌘F or the
-stage's expand button opens it in a separate comparison window (macOS 13 has
-no `dismissWindow`, so the window is an owned `NSWindow`) that mirrors
-Compress, Keep, Replace and previous/next and shares focus and closing with
-the main window. The old full-window preview overlay and the batch preview
-screen are gone. A compressed item keeps its cached copy across focus moves
+stage's expand button puts the **main window** into real macOS full screen
+(`toggleFullScreen`, after removing the `fullScreenNone` behavior SwiftUI
+windows carry and inserting `fullScreenPrimary`). While presented, the
+comparison fills the window edge to edge via `FullScreenComparisonView`
+(animated in over the report, `.preferredColorScheme(.dark)`), the window
+toolbar is hidden with `.toolbar(.hidden, for: .windowToolbar)`, and the
+top/bottom bars (mirroring Compress, Keep, Replace and previous/next) float
+inside the safe area. Esc or Close leaves full screen;
+`NSWindow.didExitFullScreenNotification` closes the presentation if the user
+leaves full screen any other way (green button, ⌃⌘F, system gesture), and a
+`didEnterFullScreenNotification` guard exits again if the presentation closed
+mid-transition. Rescans and source switches reset the presentation. The old
+full-window preview overlay, the batch preview
+screen and the separate comparison window are gone. A compressed item keeps its cached copy across focus moves
 (`canCompressFocused` is false while a copy is cached); only Keep discards
 it. Two-finger trackpad swipes no longer move focus — arrows and clicks do.
 
@@ -631,7 +642,7 @@ real actions. Covered visually in English and French live captures.
 short H.264 video) so the preview truly zooms and plays without Photos. Scene
 flags: `--demo-onboarding`, `--demo-history`,
 `--demo-settings`, `--demo-disclosure`, `--demo-delete`, `--demo-live`,
-`--demo-compress`, `--demo-compare` (opens the comparison window),
+`--demo-compress`, `--demo-compare` (opens the comparison full screen),
 `--demo-keep`, `--demo-commit`, `--demo-side-by-side` (comparison layout),
 and `--demo-snapshot=<dir>`.
 

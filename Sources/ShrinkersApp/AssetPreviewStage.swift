@@ -213,15 +213,15 @@ struct AssetPreviewStage: View {
     private var footer: some View {
         HStack(alignment: .center, spacing: 10) {
             Button {
-                model.openComparisonWindow()
+                model.openFullScreenComparison()
             } label: {
                 Image(systemName: "arrow.up.left.and.arrow.down.right")
             }
             .nativeButton()
             .controlSize(.large)
-            .disabled(!model.canOpenComparisonWindow)
-            .help(localized("Comparison window (⇧⌘F)"))
-            .accessibilityLabel(localized("Comparison window"))
+            .disabled(!model.canOpenFullScreenComparison)
+            .help(localized("Full Screen (⇧⌘F)"))
+            .accessibilityLabel(localized("Full Screen"))
             Spacer(minLength: 8)
             if preparedPreview != nil {
                 Button(model.isKept(asset) ? localized("Kept") : localized("Keep")) {

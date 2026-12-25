@@ -56,7 +56,7 @@ replace the oversized originals — only after you've seen the result.
 
 ## A look inside
 
-<img src="docs/assets/shrinkers-compare.png" width="860" alt="Comparison window: original on the left, compressed copy on the right behind a movable centre bar, verified facts and real saving below">
+<img src="docs/assets/shrinkers-compare.png" width="860" alt="Full-screen comparison: original on the left, compressed copy on the right behind a movable centre bar, review controls floating over the image">
 
 <img src="docs/assets/shrinkers-history.png" width="860" alt="History sheet: space freed, replaced and kept items, undo available while backups are kept">
 
@@ -125,13 +125,12 @@ replace the oversized originals — only after you've seen the result.
   item, and reviewing continues — mark more and commit again. Changing the
   preset or photo format discards cached copies and clears Replace marks;
   Keep marks survive.
-- **Compare in its own window.** ⇧⌘F or the expand button on the comparison
-  opens a separate comparison window with the same comparison in the chosen
-  layout and mirrored controls (Compress, Keep, Replace, previous/next); put
-  it in its own full-screen space if you like. It shares state with the main
-  window: navigating there moves focus in the main window, closing the main
-  window closes it, and closing it returns to the main window on the same
-  item.
+- **Full screen.** ⇧⌘F or the expand button on the comparison puts the main
+  window into real macOS full screen with the comparison edge to edge and the
+  review controls floating over it (Compress, Keep, Replace, previous/next,
+  Difference, zoom); Esc or Close leaves full screen. Navigation there moves
+  focus in the report, and leaving full screen returns to the report on the
+  same item.
 - **Live Photos, on your terms.** Focus an unedited Live Photo and choose
   **Convert to Still** (drops motion; becomes a regular photo) or **Compress
   Live Photo** (re-encodes both the still and motion so it stays a Live
@@ -288,7 +287,7 @@ Four SwiftPM targets with boundaries enforced by `scripts/verify_swift.sh`:
 - **`Sources/ShrinkersCore`** — pure Foundation. `AssetSnapshot`, `ScanReport`, `SavingsEstimator`, `Preset`, `SelectionRules`, `ScanCache`, `ReplacementPipeline` (stage → commit → replace, undo backups, history), `ReviewSession` (persistent Keep memory), `VerificationRules`, `MetadataVerification`, Live Photo plans, `VideoDownscale`, `PhotoDownscale`, `MachineCapabilities`, and `ShrinkersFlow` — the entire UI state machine as one testable `ObservableObject`. Every rule is unit-tested without a photo library.
 - **`Sources/ShrinkersPhotoKit`** — the only code that imports Photos: the library adapter, original exporter (with download progress), replacement service (import copy, metadata read-back, iCloud sync gate), read-only Photos database facts and metadata, and the preview media loader.
 - **`Sources/ShrinkersEncode`** — AVFoundation + ImageIO: media probe, video and photo transcoders, Live Photo encoder, folder source.
-- **`Sources/ShrinkersApp`** — the SwiftUI shell: review workspace with the focused stage, before/after comparison (moving bar or side by side) and its separate window, history, settings, edited-item disclosure, onboarding, keyboard bridge, localized resources, and the `--demo` library.
+- **`Sources/ShrinkersApp`** — the SwiftUI shell: review workspace with the focused stage, before/after comparison (moving bar or side by side) and its full-screen presentation, history, settings, edited-item disclosure, onboarding, keyboard bridge, localized resources, and the `--demo` library.
 
 Data lives in `~/Library/Application Support/Shrinkers/` (history, review session keep marks, backups). Nothing is uploaded anywhere.
 

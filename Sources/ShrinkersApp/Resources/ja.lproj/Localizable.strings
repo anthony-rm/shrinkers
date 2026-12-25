@@ -319,8 +319,6 @@
 "Convert or compress" = "変換または圧縮";
 "Show kept" = "保持済みを表示";
 "Show only this kind" = "この種類のみ表示";
-"Comparison window (⇧⌘F)" = "比較ウィンドウ (⇧⌘F)";
-"Comparison window" = "比較ウィンドウ";
 "Compare" = "比較";
 "Close (Esc)" = "閉じる (Esc)";
 "Keep the original (K)" = "元データを保持 (K)";
@@ -352,3 +350,6 @@
 "Side by side" = "並べて表示";
 "Drag to compare" = "ドラッグして比較";
 "Comparison position" = "比較の位置";
+"Full Screen" = "フルスクリーン";
+"Full Screen (⇧⌘F)" = "フルスクリーン (⇧⌘F)";
+"Exit Full Screen (Esc)" = "フルスクリーンを終了 (Esc)";

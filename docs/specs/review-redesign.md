@@ -140,5 +140,15 @@ Starting points only — names describe the current tree, not a mandated shape.
   again does nothing); variant changes (trim, Live Photo action) re-encode
   through the internal encode path.
 - **No two-finger swipe navigation.** Trackpad horizontal swipes over the
-  window no longer move focus; arrows, clicks and the comparison window's
+  window no longer move focus; arrows, clicks and the full-screen view's
   buttons do.
+- **Full screen is the main window in real full screen.** There is no
+  separate comparison window (`ComparisonWindow.swift` is gone): ⇧⌘F or the
+  stage's expand button puts the main window into macOS full screen
+  (`FullScreenComparisonController` in `FullScreenComparison.swift`: clears
+  `fullScreenNone`, sets `fullScreenPrimary`, `toggleFullScreen`) and
+  `FullScreenComparisonView` covers the window with the comparison edge to
+  edge and floating top/bottom bars. The window toolbar is hidden while
+  presented; Esc, Close, or leaving full screen any other way closes the
+  presentation and returns to the report on the same item; rescans and
+  source switches reset it.

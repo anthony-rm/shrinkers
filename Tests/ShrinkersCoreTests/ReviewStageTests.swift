@@ -459,25 +459,31 @@ import Testing
         #expect(flow.focusedAsset?.localIdentifier == "v1")
     }
 
-    @Test func comparisonWindowOpensOnlyWhenAComparisonIsStaged() async throws {
+    @Test func fullScreenPresentationOpensOnlyWhenAComparisonIsStaged() async throws {
         let harness = makeHarness(assets: [video("v1")])
         defer { try? FileManager.default.removeItem(at: harness.root) }
         let flow = harness.flow
         await flow.requestAccessThenScan()
-        #expect(!flow.canOpenComparisonWindow)
-        flow.openComparisonWindow()
-        #expect(!flow.comparisonWindowOpen)
+        #expect(!flow.canOpenFullScreenComparison)
+        flow.openFullScreenComparison()
+        #expect(!flow.fullScreenPresented)
 
         await flow.compressFocused()
-        #expect(flow.canOpenComparisonWindow)
-        flow.openComparisonWindow()
-        #expect(flow.comparisonWindowOpen)
-        flow.toggleComparisonWindow()
-        #expect(!flow.comparisonWindowOpen)
+        #expect(flow.canOpenFullScreenComparison)
+        flow.openFullScreenComparison()
+        #expect(flow.fullScreenPresented)
+        flow.toggleFullScreenComparison()
+        #expect(!flow.fullScreenPresented)
+        flow.toggleFullScreenComparison()
+        #expect(flow.fullScreenPresented)
+
+        // A rescan leaves full screen with the presentation.
+        await flow.rescan()
+        #expect(!flow.fullScreenPresented)
 
         flow.keepFocused()
-        #expect(!flow.canOpenComparisonWindow)
-        #expect(!flow.comparisonWindowOpen)
+        #expect(!flow.canOpenFullScreenComparison)
+        #expect(!flow.fullScreenPresented)
     }
 
     @Test func stopFocusedCompressionLeavesTheOriginalPreview() async throws {

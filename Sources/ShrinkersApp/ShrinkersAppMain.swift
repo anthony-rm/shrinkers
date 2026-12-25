@@ -6,7 +6,7 @@ import SwiftUI
 
 struct RootView: View {
     @ObservedObject var model: ShrinkersFlow
-    @StateObject private var comparisonWindow = ComparisonWindowController()
+    @StateObject private var fullScreen = FullScreenComparisonController()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -25,8 +25,13 @@ struct RootView: View {
                 CompressingView(model: model)
                     .transition(phaseTransition)
             }
+            if model.fullScreenPresented && model.phase == .report {
+                FullScreenComparisonView(model: model)
+                    .transition(.opacity)
+            }
         }
         .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.9), value: model.phase)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: model.fullScreenPresented)
         .background(
             LinearGradient(
                 colors: [Color.accentColor.opacity(0.09), Color.clear],
@@ -72,17 +77,18 @@ struct RootView: View {
                 DemoMode.applySceneIfNeeded(phase: phase, model: model)
             }
         }
+        .toolbar(model.fullScreenPresented ? .hidden : .automatic, for: .windowToolbar)
         .background(
             WindowReader { window in
-                comparisonWindow.attach(mainWindow: window)
+                fullScreen.attach(window: window)
             }
             .frame(width: 0, height: 0)
         )
         .onAppear {
-            comparisonWindow.sync(isPresented: model.comparisonWindowOpen, model: model)
+            fullScreen.sync(presented: model.fullScreenPresented, model: model)
         }
-        .onChange(of: model.comparisonWindowOpen) { open in
-            comparisonWindow.sync(isPresented: open, model: model)
+        .onChange(of: model.fullScreenPresented) { presented in
+            fullScreen.sync(presented: presented, model: model)
         }
         .task {
             if DemoMode.snapshotDirectory != nil {
@@ -533,12 +539,12 @@ struct ShrinkersDesktopApp: App {
                 }
                 .disabled(!canReview || !model.canReplaceFocused)
                 Divider()
-                Button("Comparison Window") {
-                    model.toggleComparisonWindow()
+                Button("Full Screen") {
+                    model.toggleFullScreenComparison()
                 }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
                 .disabled(model.phase != .report
-                          || (model.comparisonWindowOpen == false && !model.canOpenComparisonWindow))
+                          || (!model.fullScreenPresented && !model.canOpenFullScreenComparison))
                 Divider()
                 Button("Delete Focused Item…") {
                     if let asset = model.focusedAsset { model.requestDeletion(of: asset) }

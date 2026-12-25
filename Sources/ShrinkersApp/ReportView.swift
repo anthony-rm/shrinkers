@@ -40,18 +40,22 @@ struct ReportView: View {
         .overlay(alignment: .top) {
             commitNotice
         }
-        .background(
-            KeyDownBridge(
-                onLeft: { model.focusPrevious() },
-                onRight: { model.focusNext() },
-                onUp: { model.focusPrevious() },
-                onDown: { model.focusNext() },
-                onKeep: { model.keepFocused() },
-                onCompress: { Task { await model.compressFocused() } },
-                onReplace: { model.markFocusedForReplacement() }
-            )
-            .frame(width: 0, height: 0)
-        )
+        .background {
+            // The full-screen comparison brings its own bridge; keeping this
+            // one active would fire every shortcut twice.
+            if !model.fullScreenPresented {
+                KeyDownBridge(
+                    onLeft: { model.focusPrevious() },
+                    onRight: { model.focusNext() },
+                    onUp: { model.focusPrevious() },
+                    onDown: { model.focusNext() },
+                    onKeep: { model.keepFocused() },
+                    onCompress: { Task { await model.compressFocused() } },
+                    onReplace: { model.markFocusedForReplacement() }
+                )
+                .frame(width: 0, height: 0)
+            }
+        }
         .navigationTitle("Scan report")
         .navigationSubtitle(reportSubtitle(report))
         .toolbar {

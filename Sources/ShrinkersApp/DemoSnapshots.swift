@@ -50,7 +50,7 @@ enum DemoSnapshots {
         await model.compressFocused()
         if let preview = model.focusedPreview {
             render(ReportView(model: model), size: window, name: "comparison", in: directory)
-            render(ComparisonWindowView(model: model), size: window, name: "comparison-window", in: directory)
+            render(FullScreenComparisonView(model: model), size: window, name: "full-screen", in: directory)
             print("comparison snapshot: staged \(preview.copyBytes) bytes")
             model.keepFocused()
         }

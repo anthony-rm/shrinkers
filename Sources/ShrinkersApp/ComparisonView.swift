@@ -668,23 +668,34 @@ struct ComparisonCanvasRepresentable: NSViewRepresentable {
 struct ComparisonView: View {
     let item: PreparedItem
     let style: ComparisonStyle
+    var fillsScreen = false
     @ObservedObject var controller: ComparisonController
 
     var body: some View {
+        compare
+            .onAppear { controller.configure(ComparisonInput(item: item)) }
+            .onChange(of: item.id) { _ in
+                controller.configure(ComparisonInput(item: item))
+            }
+            .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder
+    private var compare: some View {
         let input = ComparisonInput(item: item)
         let savedPercent = DisplayFormat.savedFraction(source: item.sourceBytes, result: item.copyBytes)
-        ZStack {
+        let composed = ZStack {
             ComparisonCanvasRepresentable(input: input, style: style, controller: controller)
             CompareChrome(controller: controller, kind: input.kind, savedPercent: savedPercent, style: style)
         }
         .background(Color.black)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.08), lineWidth: 1))
-        .onAppear { controller.configure(input) }
-        .onChange(of: item.id) { _ in
-            controller.configure(ComparisonInput(item: item))
+        if fillsScreen {
+            composed
+        } else {
+            composed
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.08), lineWidth: 1))
         }
-        .accessibilityElement(children: .contain)
     }
 }
 

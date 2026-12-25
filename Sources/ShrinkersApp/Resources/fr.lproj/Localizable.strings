@@ -319,8 +319,6 @@
 "Convert or compress" = "Convertir ou compresser";
 "Show kept" = "Afficher les conservés";
 "Show only this kind" = "Afficher uniquement ce type";
-"Comparison window (⇧⌘F)" = "Fenêtre de comparaison (⇧⌘F)";
-"Comparison window" = "Fenêtre de comparaison";
 "Compare" = "Comparer";
 "Close (Esc)" = "Fermer (Échap)";
 "Keep the original (K)" = "Conserver l'original (K)";
@@ -352,3 +350,6 @@
 "Side by side" = "Côte à côte";
 "Drag to compare" = "Faire glisser pour comparer";
 "Comparison position" = "Position de comparaison";
+"Full Screen" = "Plein écran";
+"Full Screen (⇧⌘F)" = "Plein écran (⇧⌘F)";
+"Exit Full Screen (Esc)" = "Quitter le plein écran (Échap)";

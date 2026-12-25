@@ -14,7 +14,8 @@ import UniformTypeIdentifiers
 ///   --demo-history     open the History sheet
 ///   --demo-settings    open the Compression settings sheet
 ///   --demo-compress    compress the focused photo into the stage comparison
-///   --demo-compare     with --demo-compress, also open the comparison window
+///   --demo-compare     with --demo-compress, also open the comparison full
+///                      screen
 ///   --demo-focused-preview  alias for --demo-compress
 ///   --demo-keep        keep the focused photo
 ///   --demo-commit      compress, mark Replace and commit the focused photo
@@ -113,7 +114,7 @@ enum DemoMode {
             }
             Task {
                 await model.compressFocused()
-                if openCompare { model.openComparisonWindow() }
+                if openCompare { model.openFullScreenComparison() }
                 if openCommit {
                     model.markFocusedForReplacement()
                     await model.requestCommit()

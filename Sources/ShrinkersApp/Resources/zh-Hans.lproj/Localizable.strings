@@ -319,8 +319,6 @@
 "Convert or compress" = "转换或压缩";
 "Show kept" = "显示已保留";
 "Show only this kind" = "仅显示此类";
-"Comparison window (⇧⌘F)" = "比较窗口 (⇧⌘F)";
-"Comparison window" = "比较窗口";
 "Compare" = "比较";
 "Close (Esc)" = "关闭 (Esc)";
 "Keep the original (K)" = "保留原文件 (K)";
@@ -352,3 +350,6 @@
 "Side by side" = "并排";
 "Drag to compare" = "拖动以比较";
 "Comparison position" = "比较位置";
+"Full Screen" = "全屏";
+"Full Screen (⇧⌘F)" = "全屏 (⇧⌘F)";
+"Exit Full Screen (Esc)" = "退出全屏 (Esc)";
