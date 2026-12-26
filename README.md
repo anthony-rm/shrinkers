@@ -19,7 +19,7 @@ Part of [Lightfast](https://github.com/anthony-rm/lightfast) — [Keepers](https
 
 <img src="docs/assets/shrinkers-report.png" width="860" alt="Shrinkers review workspace: savings and kind cards, largest items list, and the focused stage comparing original and compressed copy with a movable centre bar">
 
-Status: early alpha, app version 0.2.0 — the v1 scope is feature-complete.
+Status: early alpha, app version 0.3.0 — the v1 scope is feature-complete.
 Also included: macOS 27 capability warnings, native PhotoKit captions/keywords
 on macOS 27, optional 12 MP photo downscaling, and the single-stage review
 workspace. Product intent:

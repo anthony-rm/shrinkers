@@ -4,6 +4,8 @@ Notable changes to Shrinkers, newest first. Versions are SemVer; every release a
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-26
+
 ### Added
 
 - **macOS 27 capability gate:** the UI names features this Mac cannot run (Photos replacement before macOS 27), disables them with the reason, and the flow refuses defensively; folder sources are unaffected.
