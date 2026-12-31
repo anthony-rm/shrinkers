@@ -34,10 +34,10 @@ struct ReportView: View {
             .padding(.bottom, 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
+        .overlay(alignment: .center) { commitNotice }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ReportBar(model: model)
         }
-        .overlay(alignment: .top) { commitNotice }
         .background {
             // The full-screen comparison brings its own bridge; keeping this
             // one active would fire every shortcut twice.
@@ -96,7 +96,7 @@ struct ReportView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
                 .nativeGlassPill()
-                .padding(.top, 10)
+                .allowsHitTesting(false)
                 .task(id: summary) {
                     try? await Task.sleep(nanoseconds: 3_500_000_000)
                     if model.lastCommit == summary { model.dismissCommitNotice() }
