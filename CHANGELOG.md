@@ -4,6 +4,13 @@ Notable changes to Shrinkers, newest first. Versions are SemVer; every release a
 
 ## [Unreleased]
 
+## [0.3.1] - 2027-01-01
+
+### Fixed
+
+- **Estimated savings no longer truncates in longer locales:** the shrinkable-count label no longer shares the value's row, so the 44 pt savings figure keeps the full card width and shows completely at the default window size ("~ 86…" in French is gone).
+- **The post-commit notice no longer hides the focused item's title and sizes or the bottom bar:** it floats over the stage preview with clicks passing through, and still dismisses itself after 3.5 s.
+
 ## [0.3.0] - 2026-12-26
 
 ### Added
