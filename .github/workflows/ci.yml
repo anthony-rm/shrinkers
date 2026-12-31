@@ -10,6 +10,7 @@ jobs:
     # The same gate a local change must pass: module boundaries + build +
     # the full Swift Testing suite.
     runs-on: xcode-27
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 

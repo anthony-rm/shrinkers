@@ -135,6 +135,12 @@ grep -v 'ld: warning: search path' "${build_log}" | grep -E 'warning:|error:' &&
 echo "build: ok"
 
 run_tests() {
+  # On CI, stream the runner's output live: a hanging test is otherwise a
+  # silent 6-hour job timeout with nothing in the log to point at it.
+  if [ -n "${CI:-}" ]; then
+    swift test 2>&1 | tee "${build_log}"
+    return "${PIPESTATUS[0]}"
+  fi
   swift test >"${build_log}" 2>&1
 }
 
