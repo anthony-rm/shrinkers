@@ -14,9 +14,10 @@ One release process for the Lightfast apps. Keepers and Shrinkers share it; Glim
   line with a short intro, then `## What's new in <version>`.
 - **CHANGELOG.md gets a dated entry** for the same version in the release-prep
   commit.
-- **Homebrew lives in the shared tap** `anthony-rm/lightfast`
-  (`Casks/keepers.rb`, `Casks/shrinkers.rb`). Never hand-bump casks —
-  `scripts/release.sh` updates version and SHA-256 from the built asset.
+- **Homebrew lives in the shared tap** `anthony-rm/lightfast` (GitHub repo
+  `anthony-rm/homebrew-lightfast`; `Casks/keepers.rb`, `Casks/shrinkers.rb`).
+  Never hand-bump casks — `scripts/release.sh` updates version and SHA-256 from
+  the built asset.
 - **Release from clean, pushed `main`** with no existing tag or release.
 
 ## Steps
