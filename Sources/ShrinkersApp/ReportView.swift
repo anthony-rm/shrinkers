@@ -37,9 +37,7 @@ struct ReportView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ReportBar(model: model)
         }
-        .overlay(alignment: .top) {
-            commitNotice
-        }
+        .overlay(alignment: .top) { commitNotice }
         .background {
             // The full-screen comparison brings its own bridge; keeping this
             // one active would fire every shortcut twice.
@@ -140,26 +138,23 @@ struct SavingsPanel: View {
         let hasSizes = report.sizedCount > 0
         let savings = estimate.estimatedSavingsBytes
         VStack(alignment: .leading, spacing: 5) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text("Estimated savings")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                        if !model.encodingOverrides.isDefault {
-                            Badge(text: localized("Custom"))
-                        }
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text("Estimated savings")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    if !model.encodingOverrides.isDefault {
+                        Badge(text: localized("Custom"))
                     }
-                    Text(hasSizes && savings > 0 ? DisplayFormat.estimated(savings) : "—")
-                        .font(.system(size: 44, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                        .allowsTightening(true)
-                        .nativeNumericTextTransition()
-                        .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: savings)
                 }
-                Spacer(minLength: 8)
+                Text(hasSizes && savings > 0 ? DisplayFormat.estimated(savings) : "—")
+                    .font(.system(size: 44, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .allowsTightening(true)
+                    .nativeNumericTextTransition()
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: savings)
                 if hasSizes, estimate.shrinkableCount > 0 {
                     Text(estimate.shrinkableCount == 1
                          ? localized("1 item could shrink")
@@ -167,7 +162,8 @@ struct SavingsPanel: View {
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
+                        .allowsTightening(true)
+                        .minimumScaleFactor(0.8)
                 }
             }
             let note = Self.note(report: report, estimate: estimate, allKept: model.isEverythingKept)
