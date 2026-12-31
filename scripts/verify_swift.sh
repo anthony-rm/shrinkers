@@ -135,10 +135,12 @@ grep -v 'ld: warning: search path' "${build_log}" | grep -E 'warning:|error:' &&
 echo "build: ok"
 
 run_tests() {
-  # On CI, stream the runner's output live: a hanging test is otherwise a
-  # silent 6-hour job timeout with nothing in the log to point at it.
+  # On CI, stream the runner's output live so a stall names its last test, and
+  # run serially: the hosted runner is a VM whose pooled video encoder never
+  # frees when the AVFoundation suites encode at the same time, and the test
+  # process then hangs until the job times out.
   if [ -n "${CI:-}" ]; then
-    swift test 2>&1 | tee "${build_log}"
+    swift test --no-parallel 2>&1 | tee "${build_log}"
     return "${PIPESTATUS[0]}"
   fi
   swift test >"${build_log}" 2>&1
@@ -162,7 +164,7 @@ while true; do
     attempt=$((attempt + 1))
     continue
   fi
-  cat "${build_log}" >&2
+  [ -n "${CI:-}" ] || cat "${build_log}" >&2
   fail "swift test failed"
 done
 
