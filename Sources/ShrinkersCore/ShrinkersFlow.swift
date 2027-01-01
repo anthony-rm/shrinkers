@@ -114,9 +114,34 @@ public final class ShrinkersFlow: ObservableObject {
     /// A verified copy standing in for the focused item's compressed result,
     /// staged only on disk for the comparison. Never in Photos until a commit.
     @Published public private(set) var focusedPreview: PreparedItem?
-    @Published public private(set) var isCompressingFocused = false
+    /// Items queued or encoding right now, keyed by asset identifier.
+    @Published public private(set) var compressingIDs: Set<String> = []
+    /// Per-item progress label ("Downloading from iCloud…" / "Compressing…").
+    @Published public private(set) var compressionLabels: [String: String] = [:]
+    /// Opt-in fast mode: compressions keep running when focus moves, can cover
+    /// every remaining item at once, and every compressed copy is replaced in
+    /// one commit without per-item Replace marks. Off by default.
+    @Published public var fastMode: Bool = false {
+        didSet { if oldValue != fastMode { fastModeDidChange() } }
+    }
+    /// Confirmation before enabling fast mode from Settings.
+    @Published public var fastModeConfirmationPresented = false
+
+    public var isCompressingFocused: Bool {
+        guard let id = focusedAsset?.localIdentifier else { return false }
+        return compressingIDs.contains(id)
+    }
+
+    public var isCompressingAny: Bool {
+        !compressingIDs.isEmpty
+    }
+
     /// What the stage is waiting for: "Downloading from iCloud…" or "Compressing…".
-    @Published public private(set) var focusedCompressionLabel = ""
+    public var focusedCompressionLabel: String {
+        guard let id = focusedAsset?.localIdentifier else { return "" }
+        return compressionLabels[id] ?? ""
+    }
+
     /// Why the focused item has no comparison; shown in the stage.
     @Published public private(set) var focusedPreviewFailure: String?
     /// Per-item session variants (trim range / Live Photo action).
@@ -157,8 +182,12 @@ public final class ShrinkersFlow: ObservableObject {
     private var sessionFingerprint: String?
     private var isCommitting = false
     private var stopRequested = false
-    private var compressionGeneration = 0
+    private var compressionQueue: [String] = []
+    private var compressionWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
+    private var compressionWorkerTask: Task<Void, Never>?
+    private var activeCompressionID: String?
     private var activeEncodeDirectory: URL?
+    private var cancelledCompressionIDs: Set<String> = []
     /// Verified copies for items under review, keyed by asset. A compressed
     /// copy stays cached across focus moves and parameter changes so a
     /// mis-click never throws away encoding work; Keep discards it, a commit
@@ -195,6 +224,7 @@ public final class ShrinkersFlow: ObservableObject {
             self.encodingOverrides = settings.overrides
             self.photoFormat = settings.photoFormat
             self.comparisonStyle = settings.comparisonStyle
+            self.fastMode = settings.fastMode
         }
     }
 
@@ -204,13 +234,35 @@ public final class ShrinkersFlow: ObservableObject {
         settingsStore?.save(CompressionSettings(
             overrides: encodingOverrides,
             photoFormat: photoFormat,
-            comparisonStyle: comparisonStyle
+            comparisonStyle: comparisonStyle,
+            fastMode: fastMode
         ))
     }
 
     public func resetCompressionSettings() {
         encodingOverrides = .none
         photoFormat = .matchOriginal
+    }
+
+    private func fastModeDidChange() {
+        persistSettings()
+        if !fastMode {
+            stopAllCompressions()
+        }
+    }
+
+    public func requestEnableFastMode() {
+        guard !fastMode else { return }
+        fastModeConfirmationPresented = true
+    }
+
+    public func confirmEnableFastMode() {
+        fastModeConfirmationPresented = false
+        fastMode = true
+    }
+
+    public func cancelEnableFastMode() {
+        fastModeConfirmationPresented = false
     }
 
     private func settingsDidChange() {
@@ -479,7 +531,7 @@ public final class ShrinkersFlow: ObservableObject {
             try? await Task.sleep(nanoseconds: delay)
             guard let self, generation == self.scanGeneration,
                   self.phase == .report, !self.isCommitting,
-                  !self.isCompressingFocused, self.stagedItems.isEmpty,
+                  !self.isCompressingAny, self.stagedItems.isEmpty,
                   self.replaceMarks.isEmpty else { return }
             if !tokens.isUnchanged(since: token) {
                 await self.performScan(useCache: false)
@@ -532,6 +584,22 @@ public final class ShrinkersFlow: ObservableObject {
         itemFailures[asset.localIdentifier]
     }
 
+    public func isCompressing(_ asset: AssetSnapshot) -> Bool {
+        compressingIDs.contains(asset.localIdentifier)
+    }
+
+    /// A verified copy is staged and the user has not decided its fate yet.
+    /// The list shows these items as "To verify".
+    public func isPendingVerification(_ asset: AssetSnapshot) -> Bool {
+        let id = asset.localIdentifier
+        guard !compressingIDs.contains(id),
+              stagedItems[id] != nil,
+              !keptIdentifiers.contains(id),
+              !replaceMarks.contains(id),
+              itemFailures[id] == nil else { return false }
+        return true
+    }
+
     /// Decision map for tests and views: keeps and Replace marks together.
     public var decisions: [String: ReviewDecision] {
         var result: [String: ReviewDecision] = [:]
@@ -559,7 +627,7 @@ public final class ShrinkersFlow: ObservableObject {
     public func focus(on asset: AssetSnapshot) {
         guard phase == .report else { return }
         guard focusedIdentifier != asset.localIdentifier else { return }
-        cancelInFlightEncode()
+        if !fastMode { cancelInFlightEncode() }
         focusedIdentifier = asset.localIdentifier
         restoreStagedStateForFocus()
     }
@@ -684,7 +752,14 @@ public final class ShrinkersFlow: ObservableObject {
     /// A cached copy encoded under the current settings needs no encoding;
     /// one from older settings can be re-encoded with Compress.
     public var canCompressFocused: Bool {
-        guard phase == .report, !isCompressingFocused, let asset = focusedAsset,
+        guard phase == .report, let asset = focusedAsset else { return false }
+        return canCompress(asset)
+    }
+
+    /// Whether an item can be encoded now. Fast mode queues several at once;
+    /// an item already queued or encoding is not offered again.
+    public func canCompress(_ asset: AssetSnapshot) -> Bool {
+        guard phase == .report, !compressingIDs.contains(asset.localIdentifier),
               isWalkMember(asset) else { return false }
         if stagedGeneration[asset.localIdentifier] == settingsGeneration { return false }
         if asset.kind == .livePhoto {
@@ -696,31 +771,118 @@ public final class ShrinkersFlow: ObservableObject {
     /// Encode the focused item into staging without touching the library, so
     /// the stage can show the real compressed result next to the original.
     public func compressFocused() async {
-        guard canCompressFocused else { return }
-        await encodeFocused()
+        guard phase == .report, let asset = focusedAsset else { return }
+        guard canCompress(asset) else { return }
+        enqueueCompression([asset.localIdentifier])
+        await waitForCompression(asset.localIdentifier)
     }
 
     /// Encode (or re-encode after a variant change) the focused item into a
     /// fresh staging folder; the verified copy is cached per item afterwards.
     private func encodeFocused() async {
         guard let asset = focusedAsset else { return }
-        itemFailures.removeValue(forKey: asset.localIdentifier)
+        guard !compressingIDs.contains(asset.localIdentifier) else { return }
+        enqueueCompression([asset.localIdentifier])
+        await waitForCompression(asset.localIdentifier)
+    }
+
+    /// Items a fast-mode bulk compress would encode now. Kept, failed,
+    /// Replace-marked and already-staged items are skipped, and Live Photos
+    /// still need their explicit stage action.
+    private func compressAllTargets() -> [AssetSnapshot] {
+        walkAssets.filter { asset in
+            let id = asset.localIdentifier
+            guard !keptIdentifiers.contains(id),
+                  !replaceMarks.contains(id),
+                  itemFailures[id] == nil,
+                  !compressingIDs.contains(id) else { return false }
+            if stagedGeneration[id] == settingsGeneration { return false }
+            if asset.kind == .livePhoto {
+                return variants[id]?.livePhotoAction != nil
+            }
+            return true
+        }
+    }
+
+    public var canCompressAll: Bool {
+        fastMode && phase == .report && !isCommitting && !compressAllTargets().isEmpty
+    }
+
+    /// Queue every remaining compressible walk item. Encoding stays one item
+    /// at a time (hardware encoders are already saturated by one video), so
+    /// the queue runs in the background while the user keeps reviewing.
+    public func compressAll() {
+        guard fastMode, phase == .report, !isCommitting else { return }
+        let ids = compressAllTargets().map(\.localIdentifier)
+        guard !ids.isEmpty else { return }
+        enqueueCompression(ids)
+    }
+
+    private func enqueueCompression(_ ids: [String]) {
+        var added = false
+        for id in ids where !compressingIDs.contains(id) {
+            compressingIDs.insert(id)
+            compressionLabels[id] = localized("Compressing…")
+            compressionQueue.append(id)
+            added = true
+        }
+        guard added else { return }
+        if compressionWorkerTask == nil {
+            compressionWorkerTask = Task { [weak self] in
+                await self?.runCompressionQueue()
+            }
+        }
+    }
+
+    private func runCompressionQueue() async {
+        while !compressionQueue.isEmpty {
+            let id = compressionQueue.removeFirst()
+            if cancelledCompressionIDs.remove(id) != nil {
+                compressingIDs.remove(id)
+                compressionLabels.removeValue(forKey: id)
+                resolveCompressionWaiters(id)
+                continue
+            }
+            await runCompressionJob(id: id)
+        }
+        compressionWorkerTask = nil
+    }
+
+    private func waitForCompression(_ id: String) async {
+        guard compressingIDs.contains(id) else { return }
+        await withCheckedContinuation { continuation in
+            compressionWaiters[id, default: []].append(continuation)
+        }
+    }
+
+    private func resolveCompressionWaiters(_ id: String) {
+        guard let waiters = compressionWaiters.removeValue(forKey: id) else { return }
+        for waiter in waiters { waiter.resume() }
+    }
+
+    private func runCompressionJob(id: String) async {
+        guard phase == .report,
+              let asset = report?.assets.first(where: { $0.localIdentifier == id }) else {
+            compressingIDs.remove(id)
+            compressionLabels.removeValue(forKey: id)
+            resolveCompressionWaiters(id)
+            return
+        }
+        itemFailures.removeValue(forKey: id)
         // Compressing an item puts it back under review: its keep mark and any
         // earlier Replace mark no longer describe what is on the stage.
-        if keptIdentifiers.remove(asset.localIdentifier) != nil { persistSession() }
-        replaceMarks.remove(asset.localIdentifier)
-        focusedPreviewFailure = nil
-        releaseStagedCopy(asset.localIdentifier, droppingMark: false)
+        if keptIdentifiers.remove(id) != nil { persistSession() }
+        replaceMarks.remove(id)
+        if focusedAsset?.localIdentifier == id { focusedPreviewFailure = nil }
+        releaseStagedCopy(id, droppingMark: false)
 
-        compressionGeneration += 1
-        let generation = compressionGeneration
-        isCompressingFocused = true
-        focusedCompressionLabel = localized("Compressing…")
-
+        activeCompressionID = id
+        compressionLabels[id] = localized("Compressing…")
+        let encodeSettingsGeneration = settingsGeneration
         let preset = self.preset
         let overrides = self.encodingOverrides
         let photoFormat = self.photoFormat
-        let variant = variants[asset.localIdentifier]
+        let variant = variants[id]
         let estimate = SavingsEstimator.estimatedSavings(
             for: asset, preset: preset, overrides: overrides, trimRange: variant?.trimRange
         ) ?? 0
@@ -729,7 +891,7 @@ public final class ShrinkersFlow: ObservableObject {
         try? FileManager.default.createDirectory(at: runDirectory, withIntermediateDirectories: true)
         activeEncodeDirectory = runDirectory
 
-        installExportProgressHandler(generation: generation)
+        installExportProgressHandler(id: id)
         let pipeline = ReplacementPipeline(services: services)
         let livePhotoPlan = variant?.livePhotoAction.map {
             LivePhotoPlan(action: $0, stillFrameTime: variant?.livePhotoStillFrameTime)
@@ -739,60 +901,67 @@ public final class ShrinkersFlow: ObservableObject {
             estimatedSavingsBytes: estimate, stagingDirectory: runDirectory,
             livePhotoPlan: livePhotoPlan, trimRange: variant?.trimRange
         )
-        clearExportProgressHandler(generation: generation)
-        finishFocusedCompression(outcome, runDirectory: runDirectory, generation: generation, asset: asset)
+        clearExportProgressHandler(id: id)
+        finishCompressionJob(
+            id: id, asset: asset, outcome: outcome, runDirectory: runDirectory,
+            encodeSettingsGeneration: encodeSettingsGeneration
+        )
     }
 
-    private func installExportProgressHandler(generation: Int) {
+    private func installExportProgressHandler(id: String) {
         guard let reporter = services.exporter as? ExportProgressReporting else { return }
         reporter.setProgressHandler { [weak self] fraction in
             Task { @MainActor [weak self] in
-                guard let self, generation == self.compressionGeneration, self.isCompressingFocused else { return }
-                self.focusedCompressionLabel = fraction > 0 && fraction < 1
+                guard let self, self.activeCompressionID == id,
+                      self.compressingIDs.contains(id) else { return }
+                self.compressionLabels[id] = fraction > 0 && fraction < 1
                     ? localized("Downloading from iCloud…")
                     : localized("Compressing…")
             }
         }
     }
 
-    private func clearExportProgressHandler(generation: Int) {
-        guard generation == compressionGeneration,
+    private func clearExportProgressHandler(id: String) {
+        guard activeCompressionID == id,
               let reporter = services.exporter as? ExportProgressReporting else { return }
         reporter.setProgressHandler(nil)
     }
 
-    private func finishFocusedCompression(
-        _ outcome: PrepareOutcome,
-        runDirectory: URL,
-        generation: Int,
-        asset: AssetSnapshot
+    private func finishCompressionJob(
+        id: String, asset: AssetSnapshot, outcome: PrepareOutcome,
+        runDirectory: URL, encodeSettingsGeneration: Int
     ) {
-        guard generation == compressionGeneration, phase == .report,
-              focusedAsset?.localIdentifier == asset.localIdentifier,
-              !Task.isCancelled else {
+        let cancelled = cancelledCompressionIDs.remove(id) != nil
+        let stillFocused = focusedAsset?.localIdentifier == id
+        activeCompressionID = nil
+        activeEncodeDirectory = nil
+        compressingIDs.remove(id)
+        compressionLabels.removeValue(forKey: id)
+        defer { resolveCompressionWaiters(id) }
+        guard !cancelled, phase == .report, fastMode || stillFocused else {
             discardPreparedOutcome(outcome, runDirectory: runDirectory)
-            if generation == compressionGeneration {
-                isCompressingFocused = false
-                activeEncodeDirectory = nil
-            }
+            restoreStagedStateForFocus()
             return
         }
-        isCompressingFocused = false
-        activeEncodeDirectory = nil
         switch outcome {
         case .prepared(let item):
-            stagedItems[asset.localIdentifier] = item
-            stagedDirectories[asset.localIdentifier] = runDirectory
-            stagedGeneration[asset.localIdentifier] = settingsGeneration
-            focusedPreview = item
-            focusedPreviewFailure = nil
+            stagedItems[id] = item
+            stagedDirectories[id] = runDirectory
+            stagedGeneration[id] = encodeSettingsGeneration
+            if stillFocused {
+                focusedPreview = item
+                focusedPreviewFailure = nil
+            }
         case .kept(let result):
             discardPreparedOutcome(outcome, runDirectory: runDirectory)
-            focusedPreview = nil
-            focusedPreviewFailure = result.keptReason
-            itemFailures[asset.localIdentifier] = result.keptReason
+            itemFailures[id] = result.keptReason
+            if stillFocused {
+                focusedPreview = nil
+                focusedPreviewFailure = result.keptReason
+            }
             rememberNotSmaller(result, asset: asset)
         }
+        restoreStagedStateForFocus()
         refreshHistory()
     }
 
@@ -889,11 +1058,16 @@ public final class ShrinkersFlow: ObservableObject {
 
     // MARK: - Commit as checkpoint
 
-    /// Verified copies waiting for the next commit, in report order.
+    /// Verified copies waiting for the next commit, in report order. Fast
+    /// mode treats every staged copy still under review as waiting, so one
+    /// Replace click moves all compressed originals without per-item marks.
     public var markedReplacementItems: [PreparedItem] {
         (report?.assets ?? []).compactMap { asset in
-            guard replaceMarks.contains(asset.localIdentifier) else { return nil }
-            return stagedItems[asset.localIdentifier]
+            let id = asset.localIdentifier
+            guard replaceMarks.contains(id) || (fastMode && isPendingVerification(asset)) else {
+                return nil
+            }
+            return stagedItems[id]
         }
     }
 
@@ -910,7 +1084,7 @@ public final class ShrinkersFlow: ObservableObject {
     }
 
     public var canCommitReplacements: Bool {
-        guard phase == .report, !isCompressingFocused,
+        guard phase == .report, !isCompressingAny,
               photosReplacementBlockedReason == nil else { return false }
         return !markedReplacementItems.isEmpty
     }
@@ -951,9 +1125,37 @@ public final class ShrinkersFlow: ObservableObject {
 
     /// Stop encoding the focused item; the stage returns to the original.
     public func stopFocusedCompression() {
-        guard isCompressingFocused else { return }
-        cancelInFlightEncode()
+        guard phase == .report, let id = focusedAsset?.localIdentifier,
+              compressingIDs.contains(id) else { return }
+        cancelCompression(ids: [id])
         restoreStagedStateForFocus()
+    }
+
+    /// Stop every queued and in-flight compression.
+    public func stopAllCompressions() {
+        guard phase == .report, !compressingIDs.isEmpty else { return }
+        cancelCompression(ids: Array(compressingIDs))
+        restoreStagedStateForFocus()
+    }
+
+    private func cancelCompression(ids: [String]) {
+        let targets = ids.filter { compressingIDs.contains($0) }
+        guard !targets.isEmpty else { return }
+        let targetSet = Set(targets)
+        for id in targetSet {
+            compressingIDs.remove(id)
+            compressionLabels.removeValue(forKey: id)
+            if id == activeCompressionID {
+                cancelledCompressionIDs.insert(id)
+            } else {
+                compressionQueue.removeAll { $0 == id }
+                resolveCompressionWaiters(id)
+            }
+        }
+        if let active = activeCompressionID, targetSet.contains(active),
+           let reporter = services.exporter as? ExportProgressReporting {
+            reporter.setProgressHandler(nil)
+        }
     }
 
     public func dismissCommitNotice() {
@@ -961,7 +1163,8 @@ public final class ShrinkersFlow: ObservableObject {
     }
 
     private func commitReplacements() async {
-        guard phase == .report, !isCommitting, photosReplacementBlockedReason == nil else { return }
+        guard phase == .report, !isCommitting, !isCompressingAny,
+              photosReplacementBlockedReason == nil else { return }
         let items = markedReplacementItems
         guard !items.isEmpty else { return }
         isCommitting = true
@@ -1097,13 +1300,8 @@ public final class ShrinkersFlow: ObservableObject {
     }
 
     private func cancelInFlightEncode() {
-        guard isCompressingFocused || activeEncodeDirectory != nil else { return }
-        compressionGeneration += 1
-        isCompressingFocused = false
-        activeEncodeDirectory = nil
-        if let reporter = services.exporter as? ExportProgressReporting {
-            reporter.setProgressHandler(nil)
-        }
+        guard !compressingIDs.isEmpty else { return }
+        cancelCompression(ids: Array(compressingIDs))
     }
 
     private func discardPreparedOutcome(_ outcome: PrepareOutcome, runDirectory: URL) {
@@ -1175,7 +1373,7 @@ public final class ShrinkersFlow: ObservableObject {
     /// them from the report, and surface any per-item or batch failure.
     public func confirmDeletion() async {
         guard !isDeleting, phase == .report, report != nil, !pendingDeletion.isEmpty,
-              !isCompressingFocused else { return }
+              !isCompressingAny else { return }
         let items = pendingDeletion
         deletionConfirmationPresented = false
         deletionFailureMessage = nil

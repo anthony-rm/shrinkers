@@ -311,6 +311,8 @@ struct ReviewColumn: View {
                                     isFocused: model.focusedAsset?.localIdentifier == asset.localIdentifier,
                                     isKept: model.isKept(asset),
                                     isReplaceMarked: model.isReplaceMarked(asset),
+                                    isCompressing: model.isCompressing(asset),
+                                    isPendingVerification: model.isPendingVerification(asset),
                                     failureReason: model.failureReason(for: asset),
                                     isFolder: model.sourceIsFolder,
                                     isDemo: DemoMode.isActive,
@@ -372,6 +374,8 @@ struct ItemRow: View {
     let isFocused: Bool
     let isKept: Bool
     let isReplaceMarked: Bool
+    let isCompressing: Bool
+    let isPendingVerification: Bool
     let failureReason: String?
     let isFolder: Bool
     let isDemo: Bool
@@ -423,6 +427,14 @@ struct ItemRow: View {
                                     .font(.caption2)
                                     .foregroundStyle(.orange)
                                     .help(failureReason ?? "")
+                            } else if isCompressing {
+                                Text(localized("Compressing…"))
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                            } else if isPendingVerification {
+                                Text(localized("To verify"))
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -473,6 +485,8 @@ struct ItemRow: View {
     private var stateLine: String {
         if isKept { return localized("Kept") }
         if isReplaceMarked { return localized("Replace") }
+        if isCompressing { return localized("Compressing…") }
+        if isPendingVerification { return localized("To verify") }
         return DisplayFormat.projectedLine(for: asset, preset: preset, overrides: overrides)
     }
 
@@ -547,24 +561,32 @@ struct ReportBar: View {
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.20), value: model.focusedIdentifier)
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.20), value: count)
                 Divider().frame(height: 20)
+                if model.fastMode {
+                    Button(localized("Compress all")) {
+                        model.compressAll()
+                    }
+                    .nativeBarButton()
+                    .disabled(!model.canCompressAll)
+                    .help(localized("Compress all remaining items"))
+                }
                 Button {
                     if let asset = model.focusedAsset { model.requestDeletion(of: asset) }
                 } label: {
                     Label(localized("Delete…"), systemImage: "trash")
                 }
                 .nativeBarButton()
-                .disabled(model.focusedAsset == nil || model.isDeleting || model.isCompressingFocused)
+                .disabled(model.focusedAsset == nil || model.isDeleting || model.isCompressingAny)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
             .nativeGlassBar(cornerRadius: GlassCorners.bar)
-            if model.isCompressingFocused {
+            if model.isCompressingAny {
                 Button(localized("Stop")) {
-                    model.stopFocusedCompression()
+                    model.stopAllCompressions()
                 }
                 .nativeProminentButton()
                 .controlSize(.large)
-                .help(localized("Stop compressing this item"))
+                .help(localized("Stop compressing everything"))
             } else {
                 Button {
                     Task { await model.requestCommit() }

@@ -123,8 +123,8 @@ struct EditedDisclosureView: View {
                 .font(.system(size: 30, weight: .light))
                 .foregroundStyle(.orange)
             Text(items.count == 1
-                 ? localized("1 item marked Replace has edits")
-                 : localized("%d items marked Replace have edits", items.count))
+                 ? localized("1 item to replace has edits")
+                 : localized("%d items to replace have edits", items.count))
                 .font(.headline)
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {

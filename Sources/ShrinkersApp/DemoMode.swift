@@ -23,6 +23,8 @@ import UniformTypeIdentifiers
 ///                      disclosure sheet
 ///   --demo-delete      show the delete confirmation for the focused item
 ///   --demo-live        focus the demo Live Photo in the stage
+///   --demo-fast        enable fast mode (background queue, Compress all,
+///                      one-pass Replace)
 @MainActor
 enum DemoMode {
     static var isActive = false
@@ -38,6 +40,7 @@ enum DemoMode {
     static var openCommit = false
     static var openLivePhoto = false
     static var sideBySideComparison = false
+    static var fastMode = false
     static var didApplyScene = false
     static var snapshotDirectory: URL?
 
@@ -60,11 +63,13 @@ enum DemoMode {
         openDelete = arguments.contains("--demo-delete")
         openLivePhoto = arguments.contains("--demo-live")
         sideBySideComparison = arguments.contains("--demo-side-by-side")
+        fastMode = arguments.contains("--demo-fast")
         onboardingOnly = arguments.contains("--demo-onboarding")
         isActive = snapshotDirectory != nil
             || arguments.contains("--demo")
             || arguments.contains("--demo-onboarding")
             || sideBySideComparison
+            || fastMode
             || openCompress
             || openDisclosure
             || openCompare
@@ -141,6 +146,9 @@ enum DemoMode {
         let flow = ShrinkersFlow(access: adapter, loader: adapter, services: services, sessionStore: nil)
         if sideBySideComparison {
             flow.comparisonStyle = .sideBySide
+        }
+        if fastMode {
+            flow.fastMode = true
         }
         return flow
     }

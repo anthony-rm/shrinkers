@@ -179,6 +179,7 @@ struct FullScreenComparisonView: View {
                     if focused.isFavorite { Badge(text: localized("Favorite")) }
                     if model.isKept(focused) { Badge(text: localized("Kept")) }
                     if model.isReplaceMarked(focused) { Badge(text: localized("Replace")) }
+                    if model.isPendingVerification(focused) { Badge(text: localized("To verify")) }
                     Divider().frame(height: 20)
                 }
                 Button(localized("Close")) { model.closeFullScreenComparison() }

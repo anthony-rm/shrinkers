@@ -336,8 +336,8 @@
 "JPEG" = "JPEG";
 "Original format" = "Formato original";
 "Format of the compressed photo copy." = "Formato de la copia comprimida de la foto.";
-"1 item marked Replace has edits" = "1 elemento marcado como Reemplazar tiene ediciones";
-"%d items marked Replace have edits" = "%d elementos marcados como Reemplazar tienen ediciones";
+"1 item to replace has edits" = "1 elemento para reemplazar tiene ediciones";
+"%d items to replace have edits" = "%d elementos para reemplazar tienen ediciones";
 "Replace 1 item" = "Reemplazar 1 elemento";
 "Replace %d items" = "Reemplazar %d elementos";
 "Show this item" = "Mostrar este elemento";
@@ -353,3 +353,11 @@
 "Full Screen" = "Pantalla completa";
 "Full Screen (⇧⌘F)" = "Pantalla completa (⇧⌘F)";
 "Exit Full Screen (Esc)" = "Salir de pantalla completa (Esc)";
+"Fast mode" = "Modo rápido";
+"Enable Fast mode?" = "¿Activar el modo rápido?";
+"Enable Fast mode" = "Activar el modo rápido";
+"Fast mode keeps compressing when you select another item, can compress every remaining item at once, and replaces all compressed originals in one go without checking each copy. Copies are still verified automatically and edited items are still disclosed first." = "El modo rápido sigue comprimiendo al seleccionar otro elemento, permite comprimir todos los elementos restantes de una vez y reemplaza todos los originales comprimidos de golpe sin revisar cada copia. Las copias se siguen verificando automáticamente y los elementos editados se siguen avisando antes.";
+"To verify" = "Por revisar";
+"Compress all" = "Comprimir todo";
+"Compress all remaining items" = "Comprimir todos los elementos restantes";
+"Stop compressing everything" = "Detener toda la compresión";

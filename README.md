@@ -194,6 +194,14 @@ replace the oversized originals — only after you've seen the result.
   **Downscale photos to 12 MP** are explicit opt-ins for Smallest files only;
   other presets keep the original pixel dimensions. Average users only ever
   see the three presets.
+- **Fast mode (opt-in).** Compression Settings offers an off-by-default
+  **Fast mode** behind a warning and confirmation: Compress keeps running in
+  the background when you select another item (finished copies show as **To
+  verify**), **Compress all** queues every remaining compressible item, and
+  the bottom Replace action moves every compressed original in one run without
+  per-item Replace marks. Copies are still verified automatically, edited
+  items are still disclosed first, Keep still discards a copy, and encoding
+  stays one item at a time.
 - **Folder source.** Compressed copies are written next to the originals as
   `<name>-shrunk.<ext>` with original timestamps, then originals move to the
   Trash; History undo puts them back.
@@ -271,7 +279,7 @@ dist/Shrinkers.app/Contents/MacOS/Shrinkers --demo-compress
 dist/Shrinkers.app/Contents/MacOS/Shrinkers --demo-compare
 ```
 
-`--demo` runs a generated in-memory library; `--demo-onboarding`, `--demo-history`, `--demo-settings`, `--demo-disclosure`, `--demo-delete`, `--demo-live`, `--demo-compress`, `--demo-compare`, `--demo-keep`, `--demo-commit` and `--demo-side-by-side` (comparison layout) cover the other screens and states, and `--demo-snapshot=<dir>` renders them to PNGs without a display.
+`--demo` runs a generated in-memory library; `--demo-onboarding`, `--demo-history`, `--demo-settings`, `--demo-disclosure`, `--demo-delete`, `--demo-live`, `--demo-compress`, `--demo-compare`, `--demo-keep`, `--demo-commit`, `--demo-fast` (fast mode), `--demo-side-by-side` (comparison layout) cover the other screens and states, and `--demo-snapshot=<dir>` renders them to PNGs without a display.
 
 ## Build, test, verify
 

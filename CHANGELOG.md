@@ -4,6 +4,10 @@ Notable changes to Shrinkers, newest first. Versions are SemVer; every release a
 
 ## [Unreleased]
 
+### Added
+
+- **Fast mode (opt-in):** Compression Settings has an off-by-default Fast mode behind a warning and a confirmation alert. In fast mode a compression keeps running when you select another item (finished copies show as "To verify"), **Compress all** in the report bar queues every remaining compressible item, and the bottom Replace action moves every compressed original in one run without per-item Replace marks. Copies are still verified automatically, edited items are still disclosed first, Keep still discards a copy, and encoding stays one item at a time.
+
 ## [0.3.1] - 2027-01-01
 
 ### Fixed

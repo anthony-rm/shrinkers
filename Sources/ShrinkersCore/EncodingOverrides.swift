@@ -116,19 +116,24 @@ public struct CompressionSettings: Codable, Equatable, Sendable {
     /// How the stage shows original vs compressed: wipe with a movable bar
     /// (default) or both side by side.
     public var comparisonStyle: ComparisonStyle
+    /// Opt-in fast mode: background queue, Compress all, and one Replace pass
+    /// over every compressed copy. Off by default.
+    public var fastMode: Bool
 
     public init(
         overrides: EncodingOverrides = .none,
         photoFormat: PhotoOutputFormat = .matchOriginal,
-        comparisonStyle: ComparisonStyle = .wipe
+        comparisonStyle: ComparisonStyle = .wipe,
+        fastMode: Bool = false
     ) {
         self.overrides = overrides
         self.photoFormat = photoFormat
         self.comparisonStyle = comparisonStyle
+        self.fastMode = fastMode
     }
 
     private enum CodingKeys: String, CodingKey {
-        case overrides, photoFormat, comparisonStyle
+        case overrides, photoFormat, comparisonStyle, fastMode
     }
 
     public init(from decoder: Decoder) throws {
@@ -136,6 +141,7 @@ public struct CompressionSettings: Codable, Equatable, Sendable {
         overrides = try container.decodeIfPresent(EncodingOverrides.self, forKey: .overrides) ?? .none
         photoFormat = try container.decodeIfPresent(PhotoOutputFormat.self, forKey: .photoFormat) ?? .matchOriginal
         comparisonStyle = try container.decodeIfPresent(ComparisonStyle.self, forKey: .comparisonStyle) ?? .wipe
+        fastMode = try container.decodeIfPresent(Bool.self, forKey: .fastMode) ?? false
     }
 }
 

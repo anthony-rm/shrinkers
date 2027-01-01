@@ -336,8 +336,8 @@
 "JPEG" = "JPEG";
 "Original format" = "元の形式";
 "Format of the compressed photo copy." = "圧縮された写真コピーの形式。";
-"1 item marked Replace has edits" = "置き換え対象の 1 件に編集が含まれています";
-"%d items marked Replace have edits" = "置き換え対象の %d 件に編集が含まれています";
+"1 item to replace has edits" = "置き換える 1 件の項目に編集があります";
+"%d items to replace have edits" = "置き換える %d 件の項目に編集があります";
 "Replace 1 item" = "1 件を置き換える";
 "Replace %d items" = "%d 件を置き換える";
 "Show this item" = "この項目を表示";
@@ -353,3 +353,11 @@
 "Full Screen" = "フルスクリーン";
 "Full Screen (⇧⌘F)" = "フルスクリーン (⇧⌘F)";
 "Exit Full Screen (Esc)" = "フルスクリーンを終了 (Esc)";
+"Fast mode" = "高速モード";
+"Enable Fast mode?" = "高速モードを有効にしますか？";
+"Enable Fast mode" = "高速モードを有効にする";
+"Fast mode keeps compressing when you select another item, can compress every remaining item at once, and replaces all compressed originals in one go without checking each copy. Copies are still verified automatically and edited items are still disclosed first." = "高速モードでは、別の項目を選択しても圧縮が続行され、残りの項目をまとめて圧縮でき、確認せずに圧縮済みのオリジナルを一括で置き換えます。コピーは引き続き自動的に検証され、編集済みの項目は置き換え前に通知されます。";
+"To verify" = "確認待ち";
+"Compress all" = "すべて圧縮";
+"Compress all remaining items" = "残りの項目をすべて圧縮";
+"Stop compressing everything" = "すべての圧縮を停止";

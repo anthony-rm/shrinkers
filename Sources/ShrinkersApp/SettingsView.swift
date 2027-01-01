@@ -19,6 +19,8 @@ struct CompressionSettingsView: View {
             Text("Compression settings")
                 .font(.title3.weight(.semibold))
 
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
                 Text("Photo format")
                     .frame(width: 168, alignment: .leading)
@@ -43,6 +45,32 @@ struct CompressionSettingsView: View {
                 .labelsHidden()
                 .frame(width: 180)
                 Spacer()
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle(localized("Fast mode"), isOn: Binding(
+                    get: { model.fastMode },
+                    set: { on in
+                        if on {
+                            model.requestEnableFastMode()
+                        } else {
+                            model.fastMode = false
+                        }
+                    }
+                ))
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    Text(localized("Fast mode keeps compressing when you select another item, can compress every remaining item at once, and replaces all compressed originals in one go without checking each copy. Copies are still verified automatically and edited items are still disclosed first."))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .nativeGlassCard(cornerRadius: GlassCorners.inset)
             }
 
             Text("Video")
@@ -146,8 +174,10 @@ struct CompressionSettingsView: View {
             ))
             .disabled(model.preset != .max)
             .help("Smallest files only. Photos above 12 MP are encoded at 12 MP; Live Photos keep their full resolution.")
+                }
+            }
+            .frame(height: 440)
 
-            Spacer(minLength: 4)
             HStack {
                 Button("Reset to Presets") {
                     model.resetCompressionSettings()
@@ -165,6 +195,22 @@ struct CompressionSettingsView: View {
         .padding(24)
         .frame(width: 540)
         .onExitCommand { model.settingsPresented = false }
+        .alert(
+            localized("Enable Fast mode?"),
+            isPresented: Binding(
+                get: { model.fastModeConfirmationPresented },
+                set: { if !$0 { model.cancelEnableFastMode() } }
+            )
+        ) {
+            Button(localized("Enable Fast mode"), role: .destructive) {
+                model.confirmEnableFastMode()
+            }
+            Button(localized("Cancel"), role: .cancel) {
+                model.cancelEnableFastMode()
+            }
+        } message: {
+            Text(localized("Fast mode keeps compressing when you select another item, can compress every remaining item at once, and replaces all compressed originals in one go without checking each copy. Copies are still verified automatically and edited items are still disclosed first."))
+        }
     }
 }
 

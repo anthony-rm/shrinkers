@@ -336,8 +336,8 @@
 "JPEG" = "JPEG";
 "Original format" = "原始格式";
 "Format of the compressed photo copy." = "压缩后照片副本的格式。";
-"1 item marked Replace has edits" = "1 个标记为替换的项目含有编辑";
-"%d items marked Replace have edits" = "%d 个标记为替换的项目含有编辑";
+"1 item to replace has edits" = "1 个待替换项目有编辑";
+"%d items to replace have edits" = "%d 个待替换项目有编辑";
 "Replace 1 item" = "替换 1 个项目";
 "Replace %d items" = "替换 %d 个项目";
 "Show this item" = "显示此项目";
@@ -353,3 +353,11 @@
 "Full Screen" = "全屏";
 "Full Screen (⇧⌘F)" = "全屏 (⇧⌘F)";
 "Exit Full Screen (Esc)" = "退出全屏 (Esc)";
+"Fast mode" = "快速模式";
+"Enable Fast mode?" = "启用快速模式？";
+"Enable Fast mode" = "启用快速模式";
+"Fast mode keeps compressing when you select another item, can compress every remaining item at once, and replaces all compressed originals in one go without checking each copy. Copies are still verified automatically and edited items are still disclosed first." = "快速模式会在你选择其他项目时继续压缩，可一次压缩所有剩余项目，并一次替换所有已压缩的原件，无需逐个检查副本。副本仍会自动验证，已编辑的项目仍会在替换前提示。";
+"To verify" = "待核对";
+"Compress all" = "全部压缩";
+"Compress all remaining items" = "压缩所有剩余项目";
+"Stop compressing everything" = "停止全部压缩";

@@ -111,6 +111,7 @@ struct AssetPreviewStage: View {
                     if asset.isFavorite { Badge(text: localized("Favorite")) }
                     if model.isKept(asset) { Badge(text: localized("Kept")) }
                     if model.isReplaceMarked(asset) { Badge(text: localized("Replace")) }
+                    if model.isPendingVerification(asset) { Badge(text: localized("To verify")) }
                 }
                 if let date = asset.creationDate {
                     Text(DisplayFormat.date(date))
@@ -252,7 +253,7 @@ struct AssetPreviewStage: View {
                 }
                 .nativeButton()
                 .controlSize(.large)
-                .disabled(model.isDeleting || model.isCompressingFocused)
+                .disabled(model.isDeleting || model.isCompressingAny)
                 variantButtons
                 Button(model.isKept(asset) ? localized("Kept") : localized("Keep")) {
                     model.keepFocused()

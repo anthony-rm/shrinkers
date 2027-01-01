@@ -160,3 +160,17 @@ Starting points only — names describe the current tree, not a mandated shape.
   presented; Esc, Close, or leaving full screen any other way closes the
   presentation and returns to the report on the same item; rescans and
   source switches reset it.
+- **Fast mode is an opt-in setting.** Off by default and enabled from
+  Compression Settings behind a warning and a confirmation alert
+  (`fastMode` in `CompressionSettings`, decoded with `?? false`). In fast
+  mode: moving focus no longer cancels an in-flight encode, so it finishes in
+  the background and its item shows **To verify**; **Compress all** queues
+  every remaining compressible walk item (kept, failed, already-staged and
+  unplanned Live Photos are skipped; encoding stays serial); and every staged
+  verified copy still under review counts as waiting for the next commit, so
+  the report-bar Replace action replaces all compressed originals in one run
+  without per-item Replace marks. Keep discards a copy as before, automatic
+  verification and the edited-item disclosure still gate replacement, and
+  turning fast mode off drops the implicit replacement while keeping staged
+  copies. Outside fast mode nothing changes: one focused encode at a time,
+  focus change cancels it, and commit only replaces explicit Replace marks.
