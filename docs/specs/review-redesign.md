@@ -169,8 +169,10 @@ Starting points only — names describe the current tree, not a mandated shape.
   unplanned Live Photos are skipped; encoding stays serial); and every staged
   verified copy still under review counts as waiting for the next commit, so
   the report-bar Replace action replaces all compressed originals in one run
-  without per-item Replace marks. Keep discards a copy as before, automatic
-  verification and the edited-item disclosure still gate replacement, and
+  without per-item Replace marks; the stage and full-screen Replace buttons
+  trigger the same all-at-once commit in fast mode. Keep discards a copy as
+  before, automatic verification and the edited-item disclosure still gate
+  replacement, and
   turning fast mode off drops the implicit replacement while keeping staged
   copies. Outside fast mode nothing changes: one focused encode at a time,
   focus change cancels it, and commit only replaces explicit Replace marks.

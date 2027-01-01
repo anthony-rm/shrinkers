@@ -361,3 +361,4 @@
 "Compress all" = "全部压缩";
 "Compress all remaining items" = "压缩所有剩余项目";
 "Stop compressing everything" = "停止全部压缩";
+"Replace every compressed original with its verified copy" = "用已验证的副本替换所有已压缩的原件";

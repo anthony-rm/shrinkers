@@ -361,3 +361,4 @@
 "Compress all" = "すべて圧縮";
 "Compress all remaining items" = "残りの項目をすべて圧縮";
 "Stop compressing everything" = "すべての圧縮を停止";
+"Replace every compressed original with its verified copy" = "圧縮されたすべてのオリジナルを検証済みのコピーに置き換える";

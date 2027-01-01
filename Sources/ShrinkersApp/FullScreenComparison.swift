@@ -226,20 +226,40 @@ struct FullScreenComparisonView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
             .nativeGlassBar(cornerRadius: GlassCorners.bar)
-            Button {
-                model.markFocusedForReplacement()
-            } label: {
-                Label(
-                    localized("Replace"),
-                    systemImage: focused.map { model.isReplaceMarked($0) } == true
-                        ? "checkmark"
-                        : "arrow.down.right.and.arrow.up.left"
-                )
+            if model.fastMode {
+                Button {
+                    model.closeFullScreenComparison()
+                    Task { await model.requestCommit() }
+                } label: {
+                    Label(
+                        ReportBar.commitTitle(
+                            count: model.markedReplacementCount,
+                            savings: model.markedReplacementSavedBytes
+                        ),
+                        systemImage: "arrow.down.right.and.arrow.up.left"
+                    )
+                }
+                .nativeProminentButton()
+                .controlSize(.large)
+                .disabled(!model.canCommitReplacements)
+                .help(model.photosReplacementBlockedReason
+                      ?? localized("Replace every compressed original with its verified copy"))
+            } else {
+                Button {
+                    model.markFocusedForReplacement()
+                } label: {
+                    Label(
+                        localized("Replace"),
+                        systemImage: focused.map { model.isReplaceMarked($0) } == true
+                            ? "checkmark"
+                            : "arrow.down.right.and.arrow.up.left"
+                    )
+                }
+                .nativeProminentButton()
+                .controlSize(.large)
+                .disabled(!model.canReplaceFocused || (focused.map { model.isReplaceMarked($0) } ?? true))
+                .help(model.photosReplacementBlockedReason ?? localized("Mark this copy to replace the original (R)"))
             }
-            .nativeProminentButton()
-            .controlSize(.large)
-            .disabled(!model.canReplaceFocused || (focused.map { model.isReplaceMarked($0) } ?? true))
-            .help(model.photosReplacementBlockedReason ?? localized("Mark this copy to replace the original (R)"))
         }
         .padding(.horizontal, 24)
         .padding(.bottom, 16)

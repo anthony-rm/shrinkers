@@ -198,7 +198,7 @@ replace the oversized originals — only after you've seen the result.
   **Fast mode** behind a warning and confirmation: Compress keeps running in
   the background when you select another item (finished copies show as **To
   verify**), **Compress all** queues every remaining compressible item, and
-  the bottom Replace action moves every compressed original in one run without
+  every Replace button moves every compressed original in one run without
   per-item Replace marks. Copies are still verified automatically, edited
   items are still disclosed first, Keep still discards a copy, and encoding
   stays one item at a time.

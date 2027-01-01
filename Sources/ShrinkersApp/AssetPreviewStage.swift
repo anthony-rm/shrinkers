@@ -233,18 +233,37 @@ struct AssetPreviewStage: View {
                 .disabled(model.isCompressingFocused || model.isKept(asset)
                           || model.isReplaceMarked(asset))
                 .help(localized("Keep the original (K)"))
-                Button {
-                    model.markFocusedForReplacement()
-                } label: {
-                    Label(
-                        localized("Replace"),
-                        systemImage: model.isReplaceMarked(asset) ? "checkmark" : "arrow.down.right.and.arrow.up.left"
-                    )
+                if model.fastMode {
+                    Button {
+                        Task { await model.requestCommit() }
+                    } label: {
+                        Label(
+                            ReportBar.commitTitle(
+                                count: model.markedReplacementCount,
+                                savings: model.markedReplacementSavedBytes
+                            ),
+                            systemImage: "arrow.down.right.and.arrow.up.left"
+                        )
+                    }
+                    .nativeProminentButton()
+                    .controlSize(.large)
+                    .disabled(!model.canCommitReplacements)
+                    .help(model.photosReplacementBlockedReason
+                          ?? localized("Replace every compressed original with its verified copy"))
+                } else {
+                    Button {
+                        model.markFocusedForReplacement()
+                    } label: {
+                        Label(
+                            localized("Replace"),
+                            systemImage: model.isReplaceMarked(asset) ? "checkmark" : "arrow.down.right.and.arrow.up.left"
+                        )
+                    }
+                    .nativeProminentButton()
+                    .controlSize(.large)
+                    .disabled(!model.canReplaceFocused || model.isReplaceMarked(asset))
+                    .help(model.photosReplacementBlockedReason ?? localized("Mark this copy to replace the original (R)"))
                 }
-                .nativeProminentButton()
-                .controlSize(.large)
-                .disabled(!model.canReplaceFocused || model.isReplaceMarked(asset))
-                .help(model.photosReplacementBlockedReason ?? localized("Mark this copy to replace the original (R)"))
             } else {
                 Button {
                     model.requestDeletion(of: asset)

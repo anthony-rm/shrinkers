@@ -361,3 +361,4 @@
 "Compress all" = "Comprimir todo";
 "Compress all remaining items" = "Comprimir todos los elementos restantes";
 "Stop compressing everything" = "Detener toda la compresión";
+"Replace every compressed original with its verified copy" = "Reemplazar todos los originales comprimidos por su copia verificada";
