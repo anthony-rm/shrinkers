@@ -17,7 +17,7 @@ Part of [Lightfast](https://github.com/anthony-rm/lightfast) — [Keepers](https
 ![License: MIT](https://img.shields.io/badge/License-MIT-green)
 ![Tests: 220](https://img.shields.io/badge/tests-220%20passing-brightgreen)
 
-<img src="docs/assets/shrinkers-report.png" width="860" alt="Shrinkers review workspace: savings and kind cards, largest items list, and the focused stage comparing original and compressed copy with a movable centre bar">
+<img src="docs/assets/shrinkers-demo.gif" width="860" alt="Shrinkers demo: scan report with estimated savings, original vs compressed comparison, and history">
 
 Status: early alpha, app version 0.3.1 — the v1 scope is feature-complete.
 Also included: macOS 27 capability warnings, native PhotoKit captions/keywords
